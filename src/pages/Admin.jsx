@@ -40,7 +40,8 @@ const ABAS = [
   {id: 'apagados', rotulo: 'Apagados', icone: 'trash'},
   {id: 'pessoas', rotulo: 'Pessoas e acessos', icone: 'user'},
   {id: 'erros', rotulo: 'Erros', icone: 'alert'},
-  {id: 'saude', rotulo: 'Saúde dos dados', icone: 'check'}
+  {id: 'saude', rotulo: 'Saúde dos dados', icone: 'check'},
+  {id: 'sistema', rotulo: 'Sistema e backup', icone: 'engrenagem'}
 ];
 const CADASTROS = {maquinas: 'a máquina', materiais: 'o material', clientes: 'o cliente', cores: 'a cor', tipos_perda: 'o tipo de perda', motivos_devolucao: 'o motivo de devolução', operadores: 'o operador'};
 const IGNORAR = new Set(['criado_em', 'criado_por', 'atualizado']);
@@ -498,6 +499,400 @@ function useDadosAdmin(dias) {
   return [dados, carregar];
 }
 
+/* ---------- People and access ---------- */
+
+const situacaoDe = u => {
+  if (u.bloqueado_ate && Date.parse(u.bloqueado_ate) > Date.now()) return {rotulo: 'Bloqueado', classe: 'vermelho'};
+  if (!u.papel) return {rotulo: 'Sem acesso', classe: 'cinza'};
+  return {rotulo: 'Ativo', classe: 'verde'};
+};
+
+function DetalhePessoa({u, resumo, ultimas, onPessoa, onMudou}) {
+  const {notify} = useStore();
+  const [confirmando, setConfirmando] = useState(null);
+  const [fazendo, setFazendo] = useState(false);
+  const situacao = situacaoDe(u);
+  const executar = async (funcao, ok) => {
+    setFazendo(true);
+    const {data, error} = await supabase.rpc(funcao, {alvo: u.id});
+    setFazendo(false);
+    setConfirmando(null);
+    if (error) return notify({status: 'Não foi possível', title: title(u.nome) || u.email, detail: error.message, icon: 'alert'});
+    notify({...ok(data), icon: funcao === 'admin_apagar_usuario' ? 'trash' : 'lock'});
+    onMudou();
+  };
+  const fatos = [
+    ['E-mail', u.email],
+    ['Função', u.papel ? PERFIS[u.papel]?.cargo ?? u.papel : 'Sem acesso'],
+    ['Situação', situacao.rotulo + (situacao.rotulo === 'Bloqueado' ? ` até ${dataHora(u.bloqueado_ate)}` : '')],
+    ['Conta criada', dataHora(u.criado_em)],
+    ['E-mail confirmado', u.email_confirmado ? 'Sim' : 'Não'],
+    ['Último login', dataHora(u.ultimo_login)],
+    ['Usou por último', `${haQuanto(u.ultimo_uso)}${u.ultimo_uso ? ` · ${dataHora(u.ultimo_uso)}` : ''}`],
+    ['Sessões abertas', u.sessoes ?? '—'],
+    ['Aparelho', aparelho(u.aparelho)],
+    ['IP do último acesso', u.ip ?? '—'],
+    ['Ações no período', resumo?.total ?? 0],
+    ['Exclusões no período', resumo?.apagou ?? 0]
+  ];
+  return (
+    <div className="adm-pessoa-detalhe">
+      <div className="adm-fatos">
+        {fatos.map(([r, v]) => (
+          <div key={r}>
+            <span>{r}</span>
+            <b className={r === 'Exclusões no período' && v ? 'vermelho' : ''}>{v}</b>
+          </div>
+        ))}
+      </div>
+      <div className="adm-pessoa-ultimas">
+        <h4>Últimas ações</h4>
+        {ultimas.length ? (
+          <ul className="adm-mini">
+            {ultimas.map(r => (
+              <li key={r.id}>
+                <span className="adm-hora">{dataHora(r.quando)}</span>
+                <span>
+                  <span className={`adm-acao ${ACOES[r.acao].classe}`}>{ACOES[r.acao].rotulo}</span>
+                  {r.texto}
+                </span>
+              </li>
+            ))}
+          </ul>
+        ) : (
+          <p className="eg-vazio">Nenhuma ação no período.</p>
+        )}
+        {ultimas.length > 0 && (
+          <button type="button" className="trail-link" onClick={() => onPessoa(u.id)}>
+            Ver toda a atividade
+          </button>
+        )}
+      </div>
+      <div className="adm-pessoa-acoes">
+        {confirmando === 'sessoes' ? (
+          <div className="adm-confirma">
+            <p>
+              Derrubar <b>{title(u.nome) || u.email}</b> de todos os aparelhos? A pessoa vai precisar entrar de novo (o acesso atual vale por até 1 hora).
+            </p>
+            <Button variant="primary" size="sm" label={fazendo ? 'Encerrando…' : 'Sim, encerrar'} disabled={fazendo} onClick={() => executar('admin_encerrar_sessoes', n => ({status: 'Sessões encerradas', title: title(u.nome) || u.email, detail: `${n ?? 0} ${n === 1 ? 'sessão encerrada' : 'sessões encerradas'}`}))} />
+            <Button size="sm" label="Não" onClick={() => setConfirmando(null)} />
+          </div>
+        ) : confirmando === 'apagar' ? (
+          <div className="adm-confirma perigo">
+            <p>
+              Apagar <b>{title(u.nome) || u.email}</b> de vez? O login deixa de existir e não dá para desfazer. O que essa pessoa lançou continua no sistema com o nome dela.
+            </p>
+            <Button variant="danger-solido" size="sm" icon="trash" label={fazendo ? 'Apagando…' : 'Sim, apagar usuário'} disabled={fazendo} onClick={() => executar('admin_apagar_usuario', () => ({status: 'Usuário apagado', title: title(u.nome) || u.email}))} />
+            <Button size="sm" label="Não" onClick={() => setConfirmando(null)} />
+          </div>
+        ) : (
+          <>
+            <Button size="sm" icon="lock" label="Encerrar sessões" disabled={!u.sessoes} onClick={() => setConfirmando('sessoes')} />
+            <Button variant="danger" size="sm" icon="trash" label="Apagar usuário" onClick={() => setConfirmando('apagar')} />
+          </>
+        )}
+      </div>
+    </div>
+  );
+}
+
+function Pessoas({acessos, pessoas, logs, carregando, onPessoa, onMudou}) {
+  const [aberta, setAberta] = useState(null);
+  const [busca, setBusca] = useState('');
+  const q = busca.trim().toLowerCase();
+  const lista = acessos.filter(u => !q || (u.nome ?? '').toLowerCase().includes(q) || (u.email ?? '').toLowerCase().includes(q));
+  const agora = acessos.filter(u => u.ultimo_uso && Date.now() - Date.parse(u.ultimo_uso) < 15 * 60000).length;
+  const semEntrar = acessos.filter(u => !u.ultimo_uso || Date.now() - Date.parse(u.ultimo_uso) > 30 * 86400000).length;
+  const semAcesso = acessos.filter(u => !u.papel).length;
+  return (
+    <>
+      <section className="adm-kpis adm-kpis-4">
+        {[
+          ['Pessoas com login', acessos.length],
+          ['Usando agora', agora],
+          ['Sem entrar há 30 dias', semEntrar],
+          ['Sem função (sem acesso)', semAcesso]
+        ].map(([r, v]) => (
+          <div key={r} className="adm-kpi">
+            <span>{r}</span>
+            <b>{v}</b>
+          </div>
+        ))}
+      </section>
+      <section className="eg-card">
+        <div className="eg-card-topo">
+          <h3>Pessoas ({lista.length})</h3>
+          <label className="search" style={{maxWidth: 280}}>
+            <Icon name="search" size={16} />
+            <input value={busca} onChange={e => setBusca(e.target.value)} placeholder="Procurar pessoa" aria-label="Procurar pessoa" />
+          </label>
+        </div>
+        <div className="dtable-wrap">
+          <table className="dtable adm-pessoas">
+            <thead>
+              <tr>
+                <th>Pessoa</th>
+                <th>Função</th>
+                <th>Situação</th>
+                <th>Usou por último</th>
+                <th>Aparelho</th>
+                <th className="n">Ações</th>
+                <th className="n">Apagou</th>
+                <th />
+              </tr>
+            </thead>
+            <tbody>
+              {lista.map(u => {
+                const p = pessoas.find(x => x.usuario === u.id);
+                const recente = u.ultimo_uso && Date.now() - Date.parse(u.ultimo_uso) < 15 * 60000;
+                const situacao = situacaoDe(u);
+                const on = aberta === u.id;
+                return [
+                  <tr key={u.id} className={on ? 'on' : ''} onClick={() => setAberta(on ? null : u.id)} style={{cursor: 'pointer'}}>
+                    <td>
+                      <span className="adm-pessoa">
+                        <span className={`adm-online ${recente ? 'on' : ''}`} title={recente ? 'Usando agora' : ''} />
+                        <span>
+                          <b>{title(u.nome) || '—'}</b>
+                          <small>{u.email}</small>
+                        </span>
+                      </span>
+                    </td>
+                    <td>{u.papel ? PERFIS[u.papel]?.cargo ?? u.papel : <span className="adm-sem">—</span>}</td>
+                    <td>
+                      <span className={`adm-situacao ${situacao.classe}`}>{situacao.rotulo}</span>
+                    </td>
+                    <td>{haQuanto(u.ultimo_uso)}</td>
+                    <td>{aparelho(u.aparelho)}</td>
+                    <td className="n">{p?.total ?? '—'}</td>
+                    <td className="n">{p?.apagou ? <b style={{color: '#c81e1e'}}>{p.apagou}</b> : '—'}</td>
+                    <td className="n">
+                      <Icon name={on ? 'chevronUp' : 'chevronDown'} size={14} />
+                    </td>
+                  </tr>,
+                  on && (
+                    <tr key={`${u.id}-d`} className="adm-pessoa-linha">
+                      <td colSpan={8}>
+                        <DetalhePessoa u={u} resumo={p} ultimas={logs.filter(r => r.usuario === u.id).slice(0, 6)} onPessoa={onPessoa} onMudou={onMudou} />
+                      </td>
+                    </tr>
+                  )
+                ];
+              })}
+            </tbody>
+          </table>
+        </div>
+        {!acessos.length && !carregando && <p className="eg-vazio">Lista de acessos indisponível.</p>}
+      </section>
+    </>
+  );
+}
+
+/* ---------- System: connection and backup ---------- */
+
+const TABELAS_BACKUP = [
+  'materiais', 'clientes', 'cores', 'tipos_perda', 'motivos_devolucao', 'operadores', 'maquinas', 'rotas',
+  'lotes', 'ordens', 'misturas', 'apontamentos', 'processos_abertos', 'envios', 'devolucoes', 'perfis',
+  'crm_etapas', 'crm_empresas', 'crm_contatos', 'crm_negocios', 'crm_atividades', 'erros_app'
+];
+const CHAVE_BACKUP = 'fluxo-ultimo-backup';
+
+async function lerTudo(tabela) {
+  const linhas = [];
+  for (let de = 0; ; de += 1000) {
+    const {data, error} = await supabase.from(tabela).select('*').range(de, de + 999);
+    if (error) throw new Error(`${tabela}: ${error.message}`);
+    linhas.push(...data);
+    if (data.length < 1000) return linhas;
+  }
+}
+
+const medir = async fn => {
+  const t0 = performance.now();
+  try {
+    const detalhe = await fn();
+    return {ok: true, ms: Math.round(performance.now() - t0), detalhe};
+  } catch (erro) {
+    return {ok: false, ms: Math.round(performance.now() - t0), detalhe: erro?.message ?? String(erro)};
+  }
+};
+
+// Each piece of Supabase the system depends on, tested for real, with how long it took.
+async function testarConexao() {
+  const banco = await medir(async () => {
+    const {count, error} = await supabase.from('lotes').select('lote', {count: 'exact', head: true});
+    if (error) throw error;
+    return `${count ?? 0} lotes lidos`;
+  });
+  const login = await medir(async () => {
+    const {data, error} = await supabase.auth.getUser();
+    if (error) throw error;
+    const {data: s} = await supabase.auth.getSession();
+    const expira = s.session?.expires_at ? new Date(s.session.expires_at * 1000) : null;
+    return `${data.user?.email ?? 'sessão válida'}${expira ? ` · acesso renova às ${expira.toLocaleTimeString('pt-BR', {hour: '2-digit', minute: '2-digit'})}` : ''}`;
+  });
+  const tempoReal = await medir(
+    () =>
+      new Promise((ok, falha) => {
+        const canal = supabase.channel(`teste-admin-${Date.now()}`);
+        const fim = setTimeout(() => {
+          supabase.removeChannel(canal);
+          falha(new Error('Sem resposta em 8 segundos'));
+        }, 8000);
+        canal.subscribe(status => {
+          if (status === 'SUBSCRIBED') {
+            clearTimeout(fim);
+            supabase.removeChannel(canal);
+            ok('Atualização automática entre telas funcionando');
+          } else if (status === 'CHANNEL_ERROR' || status === 'TIMED_OUT') {
+            clearTimeout(fim);
+            supabase.removeChannel(canal);
+            falha(new Error(status === 'TIMED_OUT' ? 'Tempo esgotado' : 'Erro no canal'));
+          }
+        });
+      })
+  );
+  let status = null;
+  const funcoes = await medir(async () => {
+    const {data, error} = await supabase.rpc('admin_status');
+    if (error) throw error;
+    status = data;
+    return `Banco ${data?.versao ?? ''}`.trim();
+  });
+  return {quando: new Date().toISOString(), itens: [['Banco de dados', banco], ['Login', login], ['Tempo real', tempoReal], ['Funções do admin', funcoes]], status};
+}
+
+function Sistema() {
+  const {notify} = useStore();
+  const [teste, setTeste] = useState(null);
+  const [testando, setTestando] = useState(false);
+  const [comAtividade, setComAtividade] = useState(false);
+  const [backup, setBackup] = useState({fazendo: false, etapa: null});
+  const [ultimo, setUltimo] = useState(() => {
+    try {
+      return localStorage.getItem(CHAVE_BACKUP);
+    } catch {
+      return null;
+    }
+  });
+  const testar = useCallback(async () => {
+    setTestando(true);
+    setTeste(await testarConexao());
+    setTestando(false);
+  }, []);
+  useEffect(() => {
+    testar();
+  }, [testar]);
+
+  const baixar = async () => {
+    setBackup({fazendo: true, etapa: 'Começando…'});
+    try {
+      const tabelas = {};
+      const lista = comAtividade ? [...TABELAS_BACKUP, 'auditoria'] : TABELAS_BACKUP;
+      for (const [i, t] of lista.entries()) {
+        setBackup({fazendo: true, etapa: `Lendo ${t} (${i + 1} de ${lista.length})`});
+        tabelas[t] = await lerTudo(t);
+      }
+      const agora = new Date();
+      const arquivo = {sistema: 'Fluxo', versao: VERSION, gerado_em: agora.toISOString(), tabelas};
+      const blob = new Blob([JSON.stringify(arquivo)], {type: 'application/json'});
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      const carimbo = agora.toLocaleString('sv-SE').replace(/[: ]/g, '-').slice(0, 16);
+      a.href = url;
+      a.download = `fluxo-backup-${carimbo}.json`;
+      document.body.appendChild(a);
+      a.click();
+      a.remove();
+      setTimeout(() => URL.revokeObjectURL(url), 5000);
+      const total = Object.values(tabelas).reduce((s, l) => s + l.length, 0);
+      try {
+        localStorage.setItem(CHAVE_BACKUP, agora.toISOString());
+      } catch {
+        // Only the "last backup" note is lost.
+      }
+      setUltimo(agora.toISOString());
+      notify({status: 'Backup baixado', title: a.download, detail: `${total.toLocaleString('pt-BR')} registros de ${lista.length} tabelas · ${(blob.size / 1048576).toFixed(1)} MB`, icon: 'check'});
+    } catch (erro) {
+      notify({status: 'Backup não concluído', title: 'Não foi possível ler tudo', detail: erro.message, icon: 'alert'});
+    }
+    setBackup({fazendo: false, etapa: null});
+  };
+
+  const tudoOk = teste?.itens.every(([, r]) => r.ok);
+  return (
+    <>
+      <section className="eg-card">
+        <div className="eg-card-topo">
+          <h3>Conexão com o Supabase</h3>
+          <Button size="sm" icon="refresh" label={testando ? 'Testando…' : 'Testar de novo'} disabled={testando} onClick={testar} />
+        </div>
+        {teste && (
+          <div className={`adm-conexao-resumo ${tudoOk ? 'ok' : 'falha'}`}>
+            <Icon name={tudoOk ? 'check' : 'alert'} size={16} />
+            {tudoOk ? 'Tudo funcionando' : 'Algo não respondeu: veja abaixo'} · testado {haQuanto(teste.quando)}
+          </div>
+        )}
+        <div className="adm-conexao">
+          {(teste?.itens ?? [['Banco de dados'], ['Login'], ['Tempo real'], ['Funções do admin']]).map(([nome, r]) => (
+            <div key={nome} className={`adm-conexao-item ${r ? (r.ok ? 'ok' : 'falha') : ''}`}>
+              <span className="adm-conexao-luz" />
+              <div>
+                <b>{nome}</b>
+                <small>{r ? r.detalhe : 'Testando…'}</small>
+              </div>
+              {r && <span className={`adm-ms ${r.ms > 1500 ? 'lento' : ''}`}>{r.ms} ms</span>}
+            </div>
+          ))}
+        </div>
+      </section>
+
+      {teste?.status && (
+        <section className="eg-card">
+          <div className="eg-card-topo">
+            <h3>Banco de dados</h3>
+            <small>
+              {teste.status.versao} · tamanho {teste.status.tamanho}
+            </small>
+          </div>
+          <div className="adm-sistema-numeros">
+            {Object.entries(teste.status.tabelas ?? {}).map(([t, n]) => (
+              <div key={t}>
+                <span>{campo(t)}</span>
+                <b>{Number(n).toLocaleString('pt-BR')}</b>
+              </div>
+            ))}
+          </div>
+          {teste.status.tamanho_bytes > 400 * 1048576 && <p className="adm-aviso">O banco passou de 400 MB. No plano gratuito do Supabase o limite é 500 MB.</p>}
+        </section>
+      )}
+
+      <section className="eg-card adm-backup">
+        <div className="eg-card-topo">
+          <h3>Backup</h3>
+          <small>{ultimo ? `Último backup baixado neste computador ${haQuanto(ultimo)} (${dataHora(ultimo)})` : 'Nenhum backup baixado neste computador ainda'}</small>
+        </div>
+        <p>
+          Baixa um arquivo com todos os dados do sistema: lotes, lançamentos, envios, misturas, cadastros, usuários e CRM. Guarde num lugar seguro (Google Drive, e-mail, pen drive). Se algo for apagado ou der
+          errado, os dados estão nesse arquivo.
+        </p>
+        <label className="check">
+          <input type="checkbox" checked={comAtividade} onChange={e => setComAtividade(e.target.checked)} />
+          Incluir o registro de atividade (deixa o arquivo maior)
+        </label>
+        <div className="adm-backup-acoes">
+          <Button variant="primary" icon="check" label={backup.fazendo ? 'Gerando…' : 'Baixar backup agora'} disabled={backup.fazendo} onClick={baixar} />
+          {backup.etapa && <span className="adm-hora">{backup.etapa}</span>}
+        </div>
+        <p className="adm-nota">
+          Os backups automáticos do próprio Supabase dependem do plano contratado: no plano gratuito não há backup para baixar pelo painel; nos planos pagos ficam em Database › Backups. Este botão funciona em qualquer
+          plano. A senha dos usuários não vai no arquivo.
+        </p>
+      </section>
+    </>
+  );
+}
+
 /* ---------- Page ---------- */
 
 export function Admin() {
@@ -637,7 +1032,12 @@ export function Admin() {
           <section className="eg-card adm-sistema">
             <div className="eg-card-topo">
               <h3>Sistema</h3>
-              <small>Versão {VERSION} · atualizado {dados.quando ? haQuanto(dados.quando) : '—'}</small>
+              <small>
+                Versão {VERSION} · atualizado {dados.quando ? haQuanto(dados.quando) : '—'} ·{' '}
+                <button type="button" className="trail-link" onClick={() => setAba('sistema')}>
+                  Conexão e backup
+                </button>
+              </small>
             </div>
             <div className="adm-sistema-numeros">
               {[
@@ -709,55 +1109,7 @@ export function Admin() {
         </>
       )}
 
-      {aba === 'pessoas' && (
-        <section className="eg-card">
-          <div className="eg-card-topo">
-            <h3>Pessoas ({naoAdmin.length})</h3>
-            <small>Ações e exclusões no período escolhido</small>
-          </div>
-          <div className="dtable-wrap">
-            <table className="dtable">
-              <thead>
-                <tr>
-                  <th>Pessoa</th>
-                  <th>Função</th>
-                  <th>Usou por último</th>
-                  <th>Último login</th>
-                  <th>Aparelho</th>
-                  <th className="n">Ações</th>
-                  <th className="n">Apagou</th>
-                </tr>
-              </thead>
-              <tbody>
-                {naoAdmin.map(u => {
-                  const p = pessoas.find(x => x.usuario === u.id);
-                  const recente = u.ultimo_uso && Date.now() - Date.parse(u.ultimo_uso) < 15 * 60000;
-                  return (
-                    <tr key={u.id} onClick={() => verPessoa(u.id)} style={{cursor: p ? 'pointer' : 'default'}}>
-                      <td>
-                        <span className="adm-pessoa">
-                          <span className={`adm-online ${recente ? 'on' : ''}`} title={recente ? 'Usando agora' : ''} />
-                          <span>
-                            <b>{title(u.nome) || '—'}</b>
-                            <small>{u.email}</small>
-                          </span>
-                        </span>
-                      </td>
-                      <td>{u.papel ? PERFIS[u.papel]?.cargo ?? u.papel : <span className="adm-sem">Sem acesso</span>}</td>
-                      <td>{haQuanto(u.ultimo_uso)}</td>
-                      <td>{dataHora(u.ultimo_login)}</td>
-                      <td>{aparelho(u.aparelho)}</td>
-                      <td className="n">{p?.total ?? '—'}</td>
-                      <td className="n">{p?.apagou ? <b style={{color: '#c81e1e'}}>{p.apagou}</b> : '—'}</td>
-                    </tr>
-                  );
-                })}
-              </tbody>
-            </table>
-          </div>
-          {!dados.acessos.length && !dados.carregando && <p className="eg-vazio">Lista de acessos indisponível.</p>}
-        </section>
-      )}
+      {aba === 'pessoas' && <Pessoas acessos={naoAdmin} pessoas={pessoas} logs={logs} carregando={dados.carregando} onPessoa={verPessoa} onMudou={recarregar} />}
 
       {aba === 'erros' && (
         <section className="eg-card">
@@ -788,6 +1140,8 @@ export function Admin() {
           )}
         </section>
       )}
+
+      {aba === 'sistema' && <Sistema />}
 
       {aba === 'saude' && (
         <>
