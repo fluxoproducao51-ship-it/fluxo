@@ -7,6 +7,7 @@ import {Icon} from '../ui/Icon.jsx';
 import {MaterialCode} from '../ui/MaterialCode.jsx';
 import {SectionHeader} from '../ui/SectionHeader.jsx';
 import {Chips} from './Producao.jsx';
+import {areaDoLote} from '../state/mistura.js';
 
 const VAZIO = {lote: '', de: '', ate: '', cliente: '', material: ''};
 
@@ -48,6 +49,8 @@ export function Estoque() {
   const excluir = pode(perfil, 'excluirLote');
   const extra = excluir ? ' com-excluir' : '';
   const [visao, setVisao] = useState('pai');
+  // Production stock (still able to go into a mix, or straight to a customer) and mixed stock.
+  const [area, setArea] = useState('producao');
   const [filtro, setFiltro] = useState(VAZIO);
   const [abertos, setAbertos] = useState(() => new Set());
   const set = chave => e => setFiltro(f => ({...f, [chave]: e.target.value}));
@@ -67,13 +70,14 @@ export function Estoque() {
     return true;
   };
 
+  const saldoDaArea = a => lotes.filter(l => areaDoLote(l) === a).reduce((s, l) => s + (balances.get(l.lote)?.est ?? 0), 0);
   const emEstoque = useMemo(
     () =>
       lotes
         .map(l => ({l, b: balances.get(l.lote)}))
-        .filter(({l, b}) => b?.est > 0 && passa(l))
+        .filter(({l, b}) => b?.est > 0 && areaDoLote(l) === area && passa(l))
         .sort((x, y) => y.b.est - x.b.est),
-    [lotes, balances, filtro, porId]
+    [lotes, balances, filtro, porId, area]
   );
 
   // One row per parent lot, with the stock of the whole family; the lots in stock open under it.
@@ -100,7 +104,8 @@ export function Estoque() {
       envios
         .filter(e => {
           const l = loteDe(e.lote);
-          if (!l) return !filtrando;
+          if (!l) return !filtrando && area === 'producao';
+          if (areaDoLote(l) !== area) return false;
           const q = filtro.lote.trim().toUpperCase();
           if (q && !e.lote.toUpperCase().includes(q) && !raizDe(l, porId).lote.toUpperCase().includes(q)) return false;
           if (filtro.de && e.data < filtro.de) return false;
@@ -110,7 +115,7 @@ export function Estoque() {
           return true;
         })
         .sort((a, b) => b.data.localeCompare(a.data)),
-    [envios, filtro, porId, lotes]
+    [envios, filtro, porId, lotes, area]
   );
   const enviado = historico.reduce((s, e) => s + e.peso, 0);
 
@@ -144,6 +149,19 @@ export function Estoque() {
       <div>
         <h1 className="page-title">Estoque e envios</h1>
         <p className="page-sub">Produto acabado disponível por lote. Envie o lote inteiro ou só uma parte.</p>
+      </div>
+
+      <div className="estoque-areas" role="tablist" aria-label="Estoque">
+        {[
+          ['producao', 'Antes da mistura', 'Pronto da produção: pode ir para uma mistura ou direto ao cliente'],
+          ['mistura', 'Depois da mistura', 'Pronto das misturas: produto final para enviar']
+        ].map(([id, rotulo, dica]) => (
+          <button key={id} type="button" role="tab" aria-selected={area === id} className={`estoque-area ${area === id ? 'on' : ''}`} onClick={() => setArea(id)}>
+            <span>{rotulo}</span>
+            <b>{tons(saldoDaArea(id))} t</b>
+            <small>{dica}</small>
+          </button>
+        ))}
       </div>
 
       <section className="estoque-filtros panel">
@@ -273,7 +291,7 @@ export function Estoque() {
                 );
               })}
           {!emEstoque.length && (
-            <div className="empty">{filtrando ? 'Nenhum lote em estoque com esses filtros.' : 'Nada em estoque. Aponte um processo com destino “Estoque”.'}</div>
+            <div className="empty">{filtrando ? 'Nenhum lote em estoque com esses filtros.' : area === 'mistura' ? 'Nenhuma mistura pronta em estoque.' : 'Nada em estoque. Aponte um processo com destino “Estoque”.'}</div>
           )}
         </div>
       </section>

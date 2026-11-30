@@ -17,7 +17,7 @@ import {Apontar} from './pages/Apontar.jsx';
 import {Estoque} from './pages/Estoque.jsx';
 import {EstoqueGeral} from './pages/EstoqueGeral.jsx';
 import {Misturas} from './pages/Misturas.jsx';
-import {Cadastros, MateriaisPagina, RotasPagina} from './pages/Cadastros.jsx';
+import {Cadastros, MateriaisPagina, RotasMisturaPagina, RotasPagina} from './pages/Cadastros.jsx';
 import {dadosDoPerfil, noChaoDeFabrica, veAPagina} from './state/perfis.js';
 import {Acesso} from './ui/Acesso.jsx';
 import {Usuarios} from './pages/Usuarios.jsx';
@@ -34,11 +34,13 @@ const SCREENS = {
   crmindicadores: CrmIndicadores,
   pcp: Pcp,
   rotas: RotasPagina,
+  rotasmistura: RotasMisturaPagina,
   maquinas: Maquinas,
   historicomaquinas: HistoricoMaquinas,
   historicobags: HistoricoBags,
   materiais: MateriaisPagina,
   mapa: Mapa,
+  mapamistura: Mapa,
   recebimento: Recebimento,
   producao: Producao,
   apontar: Apontar,

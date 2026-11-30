@@ -8,6 +8,8 @@ export const STATUS = {
   'EM ESTOQUE': {label: 'Em estoque', short: 'Em estoque', color: 'var(--stock)'},
   ENTREGUE: {label: 'Entregue', short: 'Entregue', color: 'var(--ok)'},
   DEVOLVIDO: {label: 'Devolvido ao cliente', short: 'Devolvido', color: 'var(--subtle)'},
+  SEPARADO: {label: 'Separado em lotes filhos', short: 'Separado', color: 'var(--ok)'},
+  MISTURADO: {label: 'Foi para mistura', short: 'Na mistura', color: 'var(--ok)'},
   HISTORICO: {label: 'Sem status', short: 'Sem status', color: 'var(--subtle)'}
 };
 

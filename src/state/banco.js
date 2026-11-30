@@ -16,7 +16,9 @@ const TABELAS = [
   {tabela: 'tipos_perda', chave: 'nome', de: s => s.cadastros.tiposPerda, colunas: ['nome', 'ativo']},
   {tabela: 'motivos_devolucao', chave: 'nome', de: s => s.cadastros.motivosDevolucao, colunas: ['nome', 'ativo']},
   {tabela: 'maquinas', chave: 'nome', de: s => s.cadastros.processos, colunas: ['nome', 'ativo', 'galpao', 'capacidade', 'setor']},
-  {tabela: 'rotas', chave: 'id', de: s => s.cadastros.rotas, colunas: ['id', 'nome', 'palavras', 'materiais', 'etapas', 'ativo']},
+  {tabela: 'rotas', chave: 'id', de: s => s.cadastros.rotas, colunas: ['id', 'nome', 'palavras', 'materiais', 'etapas', 'ativo', 'tipo']},
+  // Mixing routes live in the same table, marked by `tipo`: the machines a mix goes through.
+  {tabela: 'rotas', chave: 'id', de: s => s.cadastros.rotasMistura, colunas: ['id', 'nome', 'palavras', 'materiais', 'etapas', 'ativo', 'tipo']},
   {
     tabela: 'lotes',
     chave: 'lote',
@@ -38,7 +40,7 @@ const TABELAS = [
     ]
   },
   {tabela: 'processos_abertos', chave: 'id', de: s => s.abertos, colunas: ['id', 'lote', 'etapa', 'setor', 'usado', 'operador', 'inicio', 'pausas', 'bags']},
-  {tabela: 'envios', chave: 'id', de: s => s.envios, colunas: ['id', 'lote', 'data', 'cliente', 'nf', 'responsavel', 'peso']},
+  {tabela: 'envios', chave: 'id', de: s => s.envios, colunas: ['id', 'lote', 'data', 'cliente', 'nf', 'responsavel', 'peso', 'bags']},
   {tabela: 'devolucoes', chave: 'id', de: s => s.devolucoes, colunas: ['id', 'lote', 'bag', 'peso', 'motivo', 'nf', 'data', 'responsavel', 'obs']},
   {tabela: 'crm_etapas', chave: 'id', de: s => s.crm.etapas, colunas: ['id', 'nome', 'ordem', 'probabilidade', 'ativo'], crm: true},
   {
@@ -85,9 +87,9 @@ async function lerTabela(tabela) {
 
 // Each role reads what its policies allow; a table it can't see just comes back empty.
 export async function carregarTudo(tipo) {
-  const uteis = TABELAS.filter(t => !t.crm || tipo === 'gerente');
-  const lidas = await Promise.all(uteis.map(t => lerTabela(t.tabela)));
-  const de = nome => lidas[uteis.findIndex(t => t.tabela === nome)] ?? [];
+  const uteis = [...new Set(TABELAS.filter(t => !t.crm || tipo === 'gerente').map(t => t.tabela))];
+  const lidas = await Promise.all(uteis.map(lerTabela));
+  const de = nome => lidas[uteis.indexOf(nome)] ?? [];
   // Operators are the users with the production role. Only a manager posts on someone else's behalf.
   let operadores = [];
   if (tipo === 'gerente') {
@@ -104,7 +106,8 @@ export async function carregarTudo(tipo) {
       motivosDevolucao: de('motivos_devolucao').sort((a, b) => (a.criadoEm ?? '').localeCompare(b.criadoEm ?? '')),
       operadores,
       processos: de('maquinas'),
-      rotas: de('rotas')
+      rotas: de('rotas').filter(r => r.tipo !== 'mistura'),
+      rotasMistura: de('rotas').filter(r => r.tipo === 'mistura')
     },
     lotes: de('lotes'),
     ordens: de('ordens'),

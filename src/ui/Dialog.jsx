@@ -7,6 +7,7 @@ import {HistoricoDoBag} from './HistoricoDoBag.jsx';
 import {Button} from './Button.jsx';
 import {MaterialCode} from './MaterialCode.jsx';
 import {oQueSaiComLote} from '../state/excluir.js';
+import {saidasPorBag} from '../state/mistura.js';
 
 const EASE_OUT = [0.16, 1, 0.3, 1];
 
@@ -65,7 +66,14 @@ export function Dialogs() {
 function Envio({lote: id, cliente, pesoSugerido}) {
   const {loteDe, balancoDe, ordemDe, enviar, notify, closeDialog, ativos} = useStore();
   const lote = loteDe(id);
-  const saldo = balancoDe(id)?.est ?? 0;
+  const b = balancoDe(id);
+  const saldo = b?.est ?? 0;
+  // A lot worked bag by bag ships whole bags, unless an older shipment by weight already took part
+  // of its stock without saying which bags.
+  const prontos = b?.porBag ? b.bags.filter(x => x.status === 'estoque') : [];
+  const porBag = prontos.length > 0 && saidasPorBag(b, id);
+  const [modo, setModo] = useState('tudo');
+  const [marcados, setMarcados] = useState(() => new Set());
   const [form, setForm] = useState({
     cliente: cliente ?? lote?.cliente ?? '',
     peso: String(pesoSugerido && pesoSugerido < saldo ? pesoSugerido : saldo),
@@ -75,13 +83,20 @@ function Envio({lote: id, cliente, pesoSugerido}) {
   });
   const [tried, setTried] = useState(false);
   const set = key => e => setForm(f => ({...f, [key]: e.target.value}));
-  const peso = parseKg(form.peso);
-  const erro = !peso ? 'Informe o peso.' : peso > saldo ? `Saldo disponível: ${kg(saldo)}.` : !form.cliente ? 'Informe o cliente.' : null;
+  const vao = porBag ? (modo === 'tudo' ? prontos : prontos.filter(x => marcados.has(x.id))) : [];
+  const peso = porBag ? vao.reduce((s, x) => s + x.peso, 0) : parseKg(form.peso);
+  const erro = porBag && !vao.length ? 'Marque os bags que vão.' : !peso ? 'Informe o peso.' : !porBag && peso > saldo ? `Saldo disponível: ${kg(saldo)}.` : !form.cliente ? 'Informe o cliente.' : null;
+  const marcar = id => setMarcados(m => {
+    const novo = new Set(m);
+    if (novo.has(id)) novo.delete(id);
+    else novo.add(id);
+    return novo;
+  });
   const submit = () => {
     setTried(true);
     if (erro) return;
-    const b = balancoDe(id);
-    const fechar = peso === saldo && !b.pend;
+    const resta = porBag ? prontos.length - vao.length : saldo - peso;
+    const fechar = !resta && !b.pend;
     enviar({
       envio: {
         id: `env-${Date.now()}`,
@@ -90,14 +105,15 @@ function Envio({lote: id, cliente, pesoSugerido}) {
         cliente: form.cliente.trim().toUpperCase(),
         nf: form.nf.trim() || null,
         responsavel: form.responsavel.trim().toUpperCase() || null,
-        peso
+        peso,
+        ...(porBag ? {bags: vao.map(x => x.id)} : {})
       },
       fechar: fechar && Boolean(ordemDe(id))
     });
     notify({
       status: fechar ? 'Lote entregue' : 'Envio registrado',
       title: `Lote ${id} → ${title(form.cliente)}`,
-      detail: `${kg(peso)}${fechar ? '' : ` · saldo ${kg(saldo - peso)}`}`,
+      detail: `${porBag ? `${vao.length} ${vao.length === 1 ? 'bag' : 'bags'} · ` : ''}${kg(peso)}${fechar ? '' : ` · ficam ${kg(saldo - peso)}`}`,
       icon: 'truck',
       art: {seed: id, material: materialDe(lote), tipo: lote.tipo}
     });
@@ -117,7 +133,35 @@ function Envio({lote: id, cliente, pesoSugerido}) {
           </div>
         </div>
       </div>
-      <div className="fields" style={{marginTop: 22}}>
+      {porBag && (
+        <div className="envio-bags">
+          <div className="seg" role="radiogroup" aria-label="O que vai">
+            <button type="button" role="radio" aria-checked={modo === 'tudo'} className={`seg-btn ${modo === 'tudo' ? 'on' : ''}`} onClick={() => setModo('tudo')}>
+              Enviar tudo · {prontos.length} {prontos.length === 1 ? 'bag' : 'bags'}
+            </button>
+            <button type="button" role="radio" aria-checked={modo === 'bags'} className={`seg-btn ${modo === 'bags' ? 'on' : ''}`} onClick={() => setModo('bags')}>
+              Escolher bags
+            </button>
+          </div>
+          {modo === 'bags' && (
+            <div className="envio-bags-lista">
+              {prontos.map(x => (
+                <label key={x.id} className={`envio-bag ${marcados.has(x.id) ? 'on' : ''}`}>
+                  <input type="checkbox" checked={marcados.has(x.id)} onChange={() => marcar(x.id)} />
+                  <b>Bag {x.n}</b>
+                  <span>{title(x.material)}</span>
+                  <span className="mono">{kg(x.peso)}</span>
+                </label>
+              ))}
+            </div>
+          )}
+          <p className="envio-bags-total">
+            Vão <b>{vao.length}</b> {vao.length === 1 ? 'bag' : 'bags'} · <b>{kg(peso || 0)}</b>
+            {vao.length < prontos.length && ` · ficam ${prontos.length - vao.length} no estoque`}
+          </p>
+        </div>
+      )}
+      <div className="fields" style={{marginTop: porBag ? 14 : 22}}>
         <label className="field wide">
           <span>Cliente</span>
           <input className="input" list="envio-clientes" value={form.cliente} onChange={set('cliente')} />
@@ -127,10 +171,12 @@ function Envio({lote: id, cliente, pesoSugerido}) {
             ))}
           </datalist>
         </label>
-        <label className="field">
-          <span>Peso enviado (kg)</span>
-          <input className="input" inputMode="numeric" value={form.peso} onChange={set('peso')} />
-        </label>
+        {!porBag && (
+          <label className="field">
+            <span>Peso enviado (kg)</span>
+            <input className="input" inputMode="numeric" value={form.peso} onChange={set('peso')} />
+          </label>
+        )}
         <label className="field">
           <span>Data</span>
           <input className="input" type="date" value={form.data} onChange={set('data')} />

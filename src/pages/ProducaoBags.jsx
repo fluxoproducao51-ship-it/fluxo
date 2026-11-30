@@ -1,9 +1,10 @@
-import {useEffect, useMemo, useState} from 'react';
+import {useEffect, useMemo, useRef, useState} from 'react';
 import {motion} from 'framer-motion';
 import {useStore} from '../state/store.jsx';
 import {hours, kg, materialDe, nomeVolume, pct, slug, title} from '../state/data.js';
 import {horasLiquidas} from '../state/balance.js';
 import {rotaDoBag, tempoNaMaquina} from '../state/bags.js';
+import {areaDoLote} from '../state/mistura.js';
 import {Button} from '../ui/Button.jsx';
 import {parseKg} from '../ui/Dialog.jsx';
 import {Icon} from '../ui/Icon.jsx';
@@ -16,19 +17,19 @@ const agoraISO = () => new Date().toISOString();
 
 // Bags waiting for a machine, from every bag-model lot.
 function useBagsNaFila() {
-  const {lotes, balances} = useStore();
+  const {lotes, balances, naArea, area} = useStore();
   return useMemo(() => {
     const porMaquina = new Map();
     for (const l of lotes) {
       const b = balances.get(l.lote);
-      if (!b?.porBag) continue;
+      if (!b?.porBag || !naArea(l)) continue;
       for (const s of b.steps) {
         if (!s.setor) continue;
         for (const bag of s.bags) porMaquina.set(s.setor, [...(porMaquina.get(s.setor) ?? []), {...bag, loteObj: l}]);
       }
     }
     return porMaquina;
-  }, [lotes, balances]);
+  }, [lotes, balances, area]);
 }
 
 const entradaDe = (bag, operador) => ({
@@ -138,22 +139,22 @@ const chegou = data => {
 
 // Lots from before production by bag still waiting at a machine: they go in by weight.
 function useLegadosNaFila() {
-  const {lotes, balances} = useStore();
+  const {lotes, balances, naArea, area} = useStore();
   return useMemo(() => {
     const porMaquina = new Map();
     for (const l of lotes) {
       const b = balances.get(l.lote);
-      if (!b?.aberto || b.porBag || b.processo || b.pend <= 0) continue;
+      if (!b?.aberto || b.porBag || b.processo || b.pend <= 0 || !naArea(l)) continue;
       b.steps.forEach((s, i) => {
         if (s.setor && s.pend > 0) porMaquina.set(s.setor, [...(porMaquina.get(s.setor) ?? []), {lote: l, etapa: i, pend: s.pend}]);
       });
     }
     return porMaquina;
-  }, [lotes, balances]);
+  }, [lotes, balances, area]);
 }
 
 export function IniciarBags({maquina, setMaquina, inicial, onIniciado}) {
-  const {perfil, iniciar, notify, balances, lotes, abertos, ativos} = useStore();
+  const {perfil, iniciar, notify, balances, lotes, abertosArea: abertos, abertos: todosAbertos, ativos, naArea, area} = useStore();
   const naFila = useBagsNaFila();
   const legados = useLegadosNaFila();
   const [marcados, marcar, setMarcados] = useMarcados();
@@ -174,6 +175,8 @@ export function IniciarBags({maquina, setMaquina, inicial, onIniciado}) {
     }));
   }, [naFila, legados, abertos, maquina]);
   const atual = maquinas.find(m => m.nome === maquina) ?? null;
+  // One physical machine can sit in a production route and in a mixing route: busy in one area is busy.
+  const naOutraArea = atual ? todosAbertos.filter(p => p.setor === atual.nome && !abertos.includes(p)) : [];
   const materiais = useMemo(() => {
     const cont = new Map();
     for (const x of atual?.bags ?? []) cont.set(x.material, (cont.get(x.material) ?? 0) + 1);
@@ -183,7 +186,7 @@ export function IniciarBags({maquina, setMaquina, inicial, onIniciado}) {
   const visiveis = (atual?.bags ?? []).filter(x => x.material === materialAtivo).sort((a, b) => a.loteObj.data.localeCompare(b.loteObj.data) || a.lote.localeCompare(b.lote) || a.n - b.n);
   const escolhidos = visiveis.filter(x => marcados.has(x.id));
   const total = escolhidos.reduce((s, x) => s + x.peso, 0);
-  const semRota = lotes.filter(l => balances.get(l.lote)?.porBag && balances.get(l.lote).steps.some(st => !st.setor && st.bags.length)).map(l => l.lote);
+  const semRota = lotes.filter(l => naArea(l) && balances.get(l.lote)?.porBag && balances.get(l.lote).steps.some(st => !st.setor && st.bags.length)).map(l => l.lote);
 
   const escolherMaquina = nome => {
     setMaquina(nome);
@@ -192,9 +195,13 @@ export function IniciarBags({maquina, setMaquina, inicial, onIniciado}) {
     setErro(null);
   };
 
-  // Coming from a lot's "Iniciar processo" button: its machine and bags come chosen.
+  // Coming from a lot's "Iniciar processo" button: its area, machine and bags come chosen.
+  const {loteDe, setArea} = useStore();
+  const aplicado = useRef(false);
   useEffect(() => {
-    if (!inicial) return;
+    if (!inicial || aplicado.current || !loteDe(inicial)) return;
+    if (!naArea(inicial)) return setArea(areaDoLote(loteDe(inicial)));
+    aplicado.current = true;
     for (const [m, lista] of naFila) {
       const doLote = lista.filter(x => x.lote === inicial);
       if (!doLote.length) continue;
@@ -203,7 +210,7 @@ export function IniciarBags({maquina, setMaquina, inicial, onIniciado}) {
       marcar(doLote.filter(x => x.material === doLote[0].material), true);
       return;
     }
-  }, []);
+  }, [area]);
 
   const comecar = () => {
     if (!escolhidos.length) return setErro('Marque os bags que vão entrar na máquina.');
@@ -237,7 +244,7 @@ export function IniciarBags({maquina, setMaquina, inicial, onIniciado}) {
             {m.rodando.length > 0 && <small className={m.rodando.some(p => p.pausas.some(x => !x.fim)) ? 'parada' : ''}>{m.rodando.some(p => p.pausas.some(x => !x.fim)) ? 'parada' : 'rodando'}</small>}
           </button>
         ))}
-        {!maquinas.length && <div className="empty">Nenhum bag aguardando máquina agora.</div>}
+        {!maquinas.length && <div className="empty">{area === 'mistura' ? 'Nenhuma mistura aguardando máquina agora. As misturas são montadas em Misturas.' : 'Nenhum bag aguardando máquina agora.'}</div>}
       </div>
 
       {!atual && maquinas.length > 0 && <p className="iniciar-dica">Escolha a máquina em que o material vai entrar.</p>}
@@ -253,6 +260,18 @@ export function IniciarBags({maquina, setMaquina, inicial, onIniciado}) {
                 {p.bags ? ' Para colocar mais bags nesta mesma máquina, adicione ao processo.' : ''}
               </span>
               {p.bags && <Button variant="primary" icon="plus" label="Adicionar bags a este processo" onClick={() => setAdicionarEm(p)} />}
+            </div>
+          ))}
+
+          {naOutraArea.map(p => (
+            <div key={p.id} className="iniciar-rodando">
+              <Icon name="alert" size={16} />
+              <span>
+                <b>
+                  {title(atual.nome)} está rodando na {area === 'mistura' ? 'produção' : 'mistura'}
+                </b>{' '}
+                {p.bags ? `com ${p.bags.length} ${p.bags.length === 1 ? 'bag' : 'bags'} do lote ${[...new Set(p.bags.map(e => e.lote))].join(', ')}` : `com o lote ${p.lote}`} desde {localTime(p.inicio)} · {title(p.operador)}. Finalize aquele processo antes de iniciar este.
+              </span>
             </div>
           ))}
 
@@ -324,7 +343,14 @@ export function IniciarBags({maquina, setMaquina, inicial, onIniciado}) {
                 )}
               </div>
               {erro && <span className="wiz-err">{erro}</span>}
-              <Button variant="primary" size="lg" icon="play" label={escolhidos.length ? `Iniciar ${title(atual.nome)}` : 'Marque os bags'} disabled={!escolhidos.length} onClick={comecar} />
+              <Button
+                variant="primary"
+                size="lg"
+                icon="play"
+                label={naOutraArea.length ? `${title(atual.nome)} ocupada` : escolhidos.length ? `Iniciar ${title(atual.nome)}` : 'Marque os bags'}
+                disabled={!escolhidos.length || naOutraArea.length > 0}
+                onClick={comecar}
+              />
             </div>
           )}
         </>
@@ -444,29 +470,38 @@ export function BagsDoProcesso({proc, podeMexer}) {
   );
 }
 
-// Each separated material becomes a new lot with one bag, linked to the lot it came from. `restante`
-// is the rest of the route, which a child may follow instead of going to stock.
+// Each separated material becomes a new lot linked to the lot it came from. Lines of the same
+// material and destination make one child lot, with one bag per line. `restante` is the rest of the
+// route, which a child may follow instead of going to stock.
 function lotesFilhos({itens, lote, proc, restante, usados, apontamento}) {
-  const filhos = [];
-  const separacao = itens.map(it => {
-    let code = `${lote.lote}-${slug(it.material)}`;
-    for (let j = 2; usados.has(code); j++) code = `${lote.lote}-${slug(it.material)}${j}`;
-    usados.add(code);
+  const grupos = new Map();
+  for (const it of itens) {
     const segue = it.destino === 'rota' && restante.length > 0;
+    const chave = `${it.material}|${segue}`;
+    const g = grupos.get(chave) ?? {material: it.material, segue, pesos: []};
+    g.pesos.push(n(it.peso));
+    grupos.set(chave, g);
+  }
+  const filhos = [];
+  const separacao = [...grupos.values()].map(({material, segue, pesos}) => {
+    let code = `${lote.lote}-${slug(material)}`;
+    for (let j = 2; usados.has(code); j++) code = `${lote.lote}-${slug(material)}${j}`;
+    usados.add(code);
+    const peso = pesos.reduce((s, x) => s + x, 0);
     filhos.push({
       lote: code,
       data: localDate(proc.inicio),
       cliente: lote.cliente,
-      materiais: [it.material],
+      materiais: [material],
       nf: null,
       compra: lote.compra,
       tipo: lote.tipo,
       embalagem: lote.embalagem,
       cor: lote.cor,
       conferente: proc.operador,
-      bags: [n(it.peso)],
-      bagsMateriais: [it.material],
-      pesoEntrada: n(it.peso),
+      bags: pesos,
+      bagsMateriais: pesos.map(() => material),
+      pesoEntrada: peso,
       pesoNF: null,
       status: null,
       inicial: segue ? 'pendente' : 'estoque',
@@ -475,23 +510,55 @@ function lotesFilhos({itens, lote, proc, restante, usados, apontamento}) {
       galpao: lote.galpao,
       origem: {tipo: 'separacao', pai: lote.lote, apontamento}
     });
-    return {material: it.material, peso: n(it.peso), lote: code, destino: segue ? 'rota' : 'estoque'};
+    return {material, peso, bags: pesos.length, lote: code, destino: segue ? 'rota' : 'estoque'};
   });
   return {filhos, separacao};
 }
 
 const ITEM_VAZIO = {material: '', peso: '', destino: 'estoque'};
 
-// The materials a machine split a load into, each with its weight and where it goes next.
+// The materials a machine split a load into, each with its weight and where it goes next. Like the
+// receiving screen: say how many came out, pick one material for all, then change any line.
 function ItensSeparacao({itens, setItens, proxima, lote}) {
   const {ativos} = useStore();
   const opcoesMaterial = ativos('materiais');
   const setItem = (i, key, v) => setItens(list => list.map((it, j) => (j === i ? {...it, [key]: v} : it)));
+  const todosIguais = campo => (itens.every(it => it[campo] === itens[0][campo]) ? itens[0][campo] : '');
+  const mudarQuantidade = texto => {
+    const qtd = Math.min(100, Math.max(1, Number(texto.replace(/\D/g, '')) || 1));
+    setItens(list => (qtd <= list.length ? list.slice(0, qtd) : [...list, ...Array.from({length: qtd - list.length}, () => ({...ITEM_VAZIO, material: todosIguais('material'), destino: todosIguais('destino') || 'estoque'}))]));
+  };
+  const grupos = new Set(itens.filter(it => it.material).map(it => `${it.material}|${it.destino}`)).size;
   return (
     <div className="split-rows" style={{marginTop: 0}}>
+      <div className="split-todos">
+        <label className="field">
+          <span>Quantidade</span>
+          <input className="input" inputMode="numeric" value={itens.length} onChange={e => mudarQuantidade(e.target.value)} onFocus={e => e.target.select()} />
+        </label>
+        <label className="field">
+          <span>Material de todos</span>
+          <select className="input" value={todosIguais('material')} onChange={e => setItens(list => list.map(it => ({...it, material: e.target.value})))}>
+            <option value="">{itens.length > 1 && !todosIguais('material') && itens.some(it => it.material) ? 'Vários' : 'Selecione'}</option>
+            {opcoesMaterial.map(m => (
+              <option key={m} value={m}>
+                {title(m)}
+              </option>
+            ))}
+          </select>
+        </label>
+        <label className="field">
+          <span>Destino de todos</span>
+          <select className="input" value={todosIguais('destino')} onChange={e => setItens(list => list.map(it => ({...it, destino: e.target.value})))}>
+            {!todosIguais('destino') && <option value="">Vários</option>}
+            <option value="estoque">Vai para o estoque</option>
+            {proxima && <option value="rota">Segue para {title(proxima)}</option>}
+          </select>
+        </label>
+      </div>
       {itens.map((it, i) => (
         <div key={i} className="split-row">
-          <select className="input" value={it.material} onChange={e => setItem(i, 'material', e.target.value)}>
+          <select className="input" value={it.material} onChange={e => setItem(i, 'material', e.target.value)} aria-label={`Material da linha ${i + 1}`}>
             <option value="">Material</option>
             {opcoesMaterial.map(m => (
               <option key={m} value={m}>
@@ -499,8 +566,22 @@ function ItensSeparacao({itens, setItens, proxima, lote}) {
               </option>
             ))}
           </select>
-          <input className="input" inputMode="numeric" placeholder="kg" value={it.peso} onChange={e => setItem(i, 'peso', e.target.value)} />
-          <select className="input" value={it.destino} onChange={e => setItem(i, 'destino', e.target.value)}>
+          <input
+            className="input"
+            inputMode="numeric"
+            placeholder="kg"
+            value={it.peso}
+            aria-label={`Peso da linha ${i + 1}`}
+            onChange={e => setItem(i, 'peso', e.target.value)}
+            onKeyDown={e => {
+              if (e.key !== 'Enter') return;
+              e.preventDefault();
+              const prox = e.currentTarget.closest('.split-row').nextElementSibling?.querySelector('input');
+              if (prox) prox.focus();
+              else e.currentTarget.blur();
+            }}
+          />
+          <select className="input" value={it.destino} onChange={e => setItem(i, 'destino', e.target.value)} aria-label={`Destino da linha ${i + 1}`}>
             <option value="estoque">Vai para o estoque</option>
             {proxima && <option value="rota">Segue para {title(proxima)}</option>}
           </select>
@@ -508,9 +589,12 @@ function ItensSeparacao({itens, setItens, proxima, lote}) {
         </div>
       ))}
       <div>
-        <Button variant="secondary" size="sm" icon="plus" label="Adicionar material" onClick={() => setItens(list => [...list, {...ITEM_VAZIO}])} />
+        <Button variant="secondary" size="sm" icon="plus" label="Adicionar material" onClick={() => setItens(list => [...list, {...ITEM_VAZIO, material: todosIguais('material'), destino: todosIguais('destino') || 'estoque'}])} />
       </div>
-      <p className="wiz-note">Cada material vira um lote filho com um bag, ligado ao lote {lote}.</p>
+      <p className="wiz-note">
+        Linhas do mesmo material e destino viram um lote filho, com um bag para cada linha, ligado ao lote {lote}.
+        {grupos > 0 && ` Vão ser criados ${grupos} ${grupos === 1 ? 'lote filho' : 'lotes filhos'}.`}
+      </p>
     </div>
   );
 }
@@ -745,7 +829,7 @@ export function AdicionarBags({proc, onClose}) {
 const PASSOS_FIM = ['Saída', 'Perdas', 'Conferir'];
 
 export function FinalizarBags({proc, onClose}) {
-  const {loteDe, ativos, finalizar, notify, lotes, balances} = useStore();
+  const {loteDe, ativos, finalizar, sairBags, notify, lotes, balances} = useStore();
   const [passo, setPasso] = useState(0);
   const [saidas, setSaidas] = useState({});
   const [separa, setSepara] = useState(false);
@@ -756,35 +840,47 @@ export function FinalizarBags({proc, onClose}) {
   const [erro, setErro] = useState(null);
   const agora = Date.now();
 
-  const lotesDoProcesso = [...new Set(proc.bags.map(e => e.lote))];
-  const umLote = lotesDoProcesso.length === 1;
+  const umLote = new Set(proc.bags.map(e => e.lote)).size === 1;
   // Next stop of each bag after this machine, along its own route.
-  const linhas = proc.bags.map(e => {
+  const todas = proc.bags.map(e => {
     const lote = loteDe(e.lote);
     const rota = lote ? rotaDoBag(lote, e.i) : [];
     const proxima = rota[e.etapa + 1] ?? null;
     return {...e, lote: e.lote, loteObj: lote, rota, proxima, saida: saidas[e.bag] ?? ''};
   });
+  // A bag left blank hasn't come out yet: it keeps running and the process stays open with it.
+  const emBranco = x => String(x.saida).trim() === '';
+  const ficam = separa ? [] : todas.filter(emBranco);
+  const linhas = separa ? todas : todas.filter(x => !emBranco(x));
+  const parcial = ficam.length > 0;
+  const lotesDoProcesso = [...new Set(linhas.map(e => e.lote))];
   const entrou = linhas.reduce((s, x) => s + x.peso, 0);
   const nosFilhos = itens.reduce((s, it) => s + n(it.peso), 0);
   const saiu = separa ? nosFilhos : linhas.reduce((s, x) => s + n(x.saida), 0);
-  const quebra = Math.max(0, entrou - saiu);
+  // Bags that come out while others stay mix with them inside the machine. A bag that leaves
+  // empty passed its material to the ones still running; bags that leave heavier took the excess
+  // from them. Only within one lot, so no lot gains or loses another's weight.
+  const ficamTotal = ficam.reduce((s, x) => s + x.peso, 0);
+  const trocaComQuemFica = parcial && umLote && linhas.length > 0;
+  const ajuste = !trocaComQuemFica ? 0 : saiu === 0 ? -entrou : Math.max(0, saiu - entrou);
+  const usadoAgora = entrou + ajuste;
+  const quebra = Math.max(0, usadoAgora - saiu);
   const somaPerdas = tiposPerda.reduce((s, t) => s + n(perdas[t]), 0);
   const tempo = horasLiquidas(proc, agora);
-  const proximaComum = linhas.every(x => x.proxima === linhas[0].proxima) ? linhas[0].proxima : null;
+  const proximaComum = linhas.length && linhas.every(x => x.proxima === linhas[0].proxima) ? linhas[0].proxima : null;
   const avancar = () => {
     if (passo === 0) {
       if (separa) {
         if (itens.some(it => !it.material || !n(it.peso))) return setErro('Complete material e peso de cada separação.');
         if (nosFilhos > entrou) return setErro(`Saiu mais do que entrou (${kg(entrou)}).`);
       } else {
-        const nomeBag = x => (umLote ? `${x.n}` : `${x.n} do lote ${x.lote}`);
         // Inside the machine the bags mix: one may come out heavier than it went in, and another
         // empty (0 kg) because its material ended up in the others. Only the total has to add up.
-        const falta = linhas.filter(x => String(x.saida).trim() === '').map(nomeBag);
-        if (falta.length) return setErro(`Informe o peso de saída ${falta.length === 1 ? 'do bag' : 'dos bags'} ${falta.join(', ')} (0 se ele ficou vazio).`);
-        if (!saiu) return setErro('Pelo menos um bag precisa sair com peso.');
-        if (saiu > entrou) return setErro(`No total saiu mais do que entrou (${kg(entrou)}).`);
+        if (!linhas.length) return setErro('Informe o peso de saída de pelo menos um bag.');
+        if (!saiu && !trocaComQuemFica) return setErro('Pelo menos um bag precisa sair com peso.');
+        if (saiu > entrou && !trocaComQuemFica) return setErro(`${parcial ? 'Os bags que saem pesam' : 'No total saiu'} mais do que entrou (${kg(entrou)}).`);
+        if (ajuste > 0 && ajuste >= ficamTotal - ficam.length)
+          return setErro(`Os bags que saem pesam ${kg(saiu)}, mais do que tudo que estava na máquina (${kg(entrou + ficamTotal)}).`);
       }
     }
     if (passo === 1 && somaPerdas > quebra) return setErro(`As perdas somam ${kg(somaPerdas)}, mas a quebra foi de ${kg(quebra)}.`);
@@ -801,7 +897,7 @@ export function FinalizarBags({proc, onClose}) {
     const aps = lotesDoProcesso.map((loteId, k) => {
       const lote = loteDe(loteId);
       const minhas = linhas.filter(x => x.lote === loteId);
-      const usado = minhas.reduce((s, x) => s + x.peso, 0);
+      const usado = minhas.reduce((s, x) => s + x.peso, 0) + ajuste;
       const id = `ap-${base}-${k}`;
       const bags = minhas.map(x => ({
         bag: x.bag,
@@ -848,10 +944,23 @@ export function FinalizarBags({proc, onClose}) {
         bags
       };
     });
-    finalizar({id: proc.id, filhos, aps});
+    // What moved between the bags leaving and the ones staying, spread by their weight.
+    const ajustes = {};
+    if (ajuste) {
+      let resto = -ajuste;
+      ficam.forEach((x, k) => {
+        const parte = k === ficam.length - 1 ? resto : Math.round((-ajuste * x.peso) / ficamTotal);
+        ajustes[x.bag] = x.peso + parte;
+        resto -= parte;
+      });
+    }
+    if (parcial) sairBags(proc.id, linhas.map(x => x.bag), aps, filhos, ajustes);
+    else finalizar({id: proc.id, filhos, aps});
     notify({
-      status: `${title(proc.setor)} finalizada · rendimento ${pct(saiu / entrou).replace('+', '')}`,
-      title: `${proc.bags.length} ${proc.bags.length === 1 ? 'bag' : 'bags'} · ${lotesDoProcesso.map(l => `lote ${l}`).join(', ')}`,
+      status: parcial
+        ? `${linhas.length} ${linhas.length === 1 ? 'bag finalizado' : 'bags finalizados'} · ${ficam.length} ${ficam.length === 1 ? 'continua' : 'continuam'} em ${title(proc.setor)}`
+        : `${title(proc.setor)} finalizada · rendimento ${pct(saiu / entrou).replace('+', '')}`,
+      title: `${linhas.length} ${linhas.length === 1 ? 'bag' : 'bags'} · ${lotesDoProcesso.map(l => `lote ${l}`).join(', ')}`,
       detail: filhos.length
         ? `Separado em ${filhos.length} ${filhos.length === 1 ? 'lote' : 'lotes'}: ${filhos.map(f => f.lote).join(', ')}`
         : proximaComum
@@ -872,7 +981,7 @@ export function FinalizarBags({proc, onClose}) {
             Finalizar · {title(proc.setor)} · {proc.bags.length} {proc.bags.length === 1 ? 'bag' : 'bags'}
           </h2>
           <p className="page-sub" style={{fontSize: 14}}>
-            {lotesDoProcesso.map(l => `Lote ${l}`).join(', ')} · entraram {kg(entrou)} · desde {localTime(proc.inicio)} · {title(proc.operador)}
+            {[...new Set(todas.map(x => x.lote))].map(l => `Lote ${l}`).join(', ')} · entraram {kg(todas.reduce((t, x) => t + x.peso, 0))} · desde {localTime(proc.inicio)} · {title(proc.operador)}
           </p>
         </div>
         <Passos passos={quebra ? PASSOS_FIM : PASSOS_FIM.filter(p => p !== 'Perdas')} atual={!quebra && passo === 2 ? 1 : passo} />
@@ -883,7 +992,7 @@ export function FinalizarBags({proc, onClose}) {
           <p className="wiz-q">{separa ? 'Em quais materiais a máquina separou?' : 'Quanto pesou cada bag na saída?'}</p>
           {umLote && <ChaveSeparou ligada={separa} onChange={setSepara} />}
           {separa ? (
-            <ItensSeparacao itens={itens} setItens={setItens} proxima={linhas[0].proxima} lote={lotesDoProcesso[0]} />
+            <ItensSeparacao itens={itens} setItens={setItens} proxima={todas[0].proxima} lote={todas[0].lote} />
           ) : (
             <div className="saida-bags">
               <div className="saida-bag saida-topo">
@@ -892,8 +1001,8 @@ export function FinalizarBags({proc, onClose}) {
                 <span className="num">Saiu</span>
                 <span>Vai para</span>
               </div>
-              {linhas.map((x, k) => (
-                <div key={x.bag} className="saida-bag">
+              {todas.map((x, k) => (
+                <div key={x.bag} className={`saida-bag ${emBranco(x) ? 'fica' : ''}`}>
                   <span>
                     <b>Bag {x.n}</b> · lote {x.lote}
                     <small> · {title(x.material)}</small>
@@ -917,18 +1026,25 @@ export function FinalizarBags({proc, onClose}) {
                     />
                     <span className="scale-unit">kg</span>
                   </span>
-                  <span className="saida-destino">{String(x.saida).trim() !== '' && !n(x.saida) ? 'Vazio · juntado' : x.proxima ? title(x.proxima) : 'Estoque'}</span>
+                  <span className="saida-destino">{emBranco(x) ? 'Continua na máquina' : !n(x.saida) ? 'Vazio · juntado' : x.proxima ? title(x.proxima) : 'Estoque'}</span>
                 </div>
               ))}
               <div className="saida-bag saida-total">
-                <span>Total</span>
-                <span className="num">{kg(entrou)}</span>
+                <span>{parcial && linhas.length ? `Saindo agora · ${linhas.length} ${linhas.length === 1 ? 'bag' : 'bags'}` : 'Total'}</span>
+                <span className="num">{kg(parcial && linhas.length ? entrou : todas.reduce((s, x) => s + x.peso, 0))}</span>
                 <span className="num">{kg(saiu)}</span>
                 <span>{quebra ? `quebra ${kg(quebra)}` : ''}</span>
               </div>
             </div>
           )}
-          {saiu > 0 && !quebra && (
+          {parcial && linhas.length > 0 && (
+            <p className="wiz-note">
+              {ficam.length} {ficam.length === 1 ? 'bag continua' : 'bags continuam'} rodando em {title(proc.setor)} ({kg(ficamTotal + -ajuste)}). O processo segue aberto com {ficam.length === 1 ? 'ele' : 'eles'}.
+              {ajuste < 0 && ` O material do bag vazio (${kg(-ajuste)}) ficou nos bags que continuam.`}
+              {ajuste > 0 && ` Os bags que saem levaram ${kg(ajuste)} dos que continuam.`}
+            </p>
+          )}
+          {(saiu > 0 || ajuste < 0) && !quebra && (
             <p className="wiz-note sem-perda">
               <Icon name="check" size={15} stroke={2.6} /> Todo o material foi destinado. Não há perdas para informar.
             </p>
@@ -963,7 +1079,9 @@ export function FinalizarBags({proc, onClose}) {
               <span>Entrou</span>
               <b>{kg(entrou)}</b>
               <small>
-                {proc.bags.length} {proc.bags.length === 1 ? 'bag' : 'bags'}
+                {linhas.length} {linhas.length === 1 ? 'bag' : 'bags'}
+                {parcial ? ` · ${ficam.length} ${ficam.length === 1 ? 'continua' : 'continuam'} na máquina` : ''}
+                {ajuste > 0 ? ` · levaram ${kg(ajuste)} dos que ficam` : ajuste < 0 ? ` · o material ficou nos que continuam` : ''}
               </small>
             </div>
             <div>
@@ -1009,7 +1127,7 @@ export function FinalizarBags({proc, onClose}) {
           setPasso(p => (p === 2 && !quebra ? 0 : p - 1));
         }}
         onAvancar={passo === 2 ? confirmar : avancar}
-        avancarLabel={passo === 2 ? 'Confirmar e finalizar' : 'Avançar'}
+        avancarLabel={passo === 2 ? (parcial ? `Finalizar ${linhas.length} ${linhas.length === 1 ? 'bag' : 'bags'}` : 'Confirmar e finalizar') : 'Avançar'}
         final={passo === 2}
       />
       <div style={{textAlign: 'right', marginTop: 8}}>

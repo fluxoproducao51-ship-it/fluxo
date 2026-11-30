@@ -157,7 +157,9 @@ function Resumos({onGo}) {
     year.setFullYear(year.getFullYear() - 1);
     const since = year.toISOString().slice(0, 10);
     const agg = {};
-    for (const l of lotes) {
+    // Received material only: lots split from another or made by a mix are not new entries.
+    const recebidos = lotes.filter(l => !l.origem);
+    for (const l of recebidos) {
       if (l.data < since || !l.cliente) continue;
       const a = (agg[l.cliente] ??= {cliente: l.cliente, kg: 0, lotes: 0});
       a.kg += pesado(l);
@@ -165,7 +167,7 @@ function Resumos({onGo}) {
     }
     return {
       clientes: Object.values(agg).sort((a, b) => b.kg - a.kg).slice(0, 5),
-      recentes: [...lotes].sort((a, b) => b.data.localeCompare(a.data)).slice(0, 5),
+      recentes: [...recebidos].sort((a, b) => b.data.localeCompare(a.data)).slice(0, 5),
       divergentes: lotes
         .map(l => ({l, d: divergencia(l)}))
         .filter(x => x.d && x.d.pct !== 0)

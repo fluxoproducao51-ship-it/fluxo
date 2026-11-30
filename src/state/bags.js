@@ -44,8 +44,9 @@ export function tempoNaMaquina(entrada, saida, pausas = [], agora = Date.now()) 
 }
 
 // Where every bag of every bag-model lot is right now, with its history.
-// status: fila (waiting for `setor`), maquina (inside `setor`), estoque, separado, juntado, devolvido.
-export function estadoDosBags({lotes, apontamentos, abertos, devolucoes = []}) {
+// status: fila (waiting for `setor`), maquina (inside `setor`), estoque, enviado, misturado, separado, juntado,
+// devolvido.
+export function estadoDosBags({lotes, apontamentos, abertos, devolucoes = [], envios = [], misturas = []}) {
   const legados = lotesLegados({apontamentos, abertos});
   const passagens = new Map();
   for (const ap of apontamentos) {
@@ -59,6 +60,12 @@ export function estadoDosBags({lotes, apontamentos, abertos, devolucoes = []}) {
   const naMaquina = new Map();
   for (const proc of abertos) for (const e of proc.bags ?? []) naMaquina.set(e.bag, {...e, proc});
   const devolvidos = new Map(devolucoes.map(d => [bagId(d.lote, d.bag), d]));
+  // Finished bags shipped one by one: the shipment names them.
+  const enviados = new Map();
+  for (const e of envios) for (const id of e.bags ?? []) enviados.set(id, e);
+  // Finished bags that went into a mix.
+  const misturados = new Map();
+  for (const m of misturas) for (const item of m.itens ?? []) if (item.bag) misturados.set(item.bag, m);
 
   const estado = new Map();
   for (const l of lotes) {
@@ -79,7 +86,7 @@ export function estadoDosBags({lotes, apontamentos, abertos, devolucoes = []}) {
       else if (ultimo?.destino === 'juntado') status = 'juntado';
       else if (dentro) status = 'maquina';
       else if (semRota || etapa < bag.rota.length) status = 'fila';
-      else status = 'estoque';
+      else status = enviados.has(bag.id) ? 'enviado' : misturados.has(bag.id) ? 'misturado' : 'estoque';
       estado.set(bag.id, {
         ...bag,
         status,
@@ -90,7 +97,9 @@ export function estadoDosBags({lotes, apontamentos, abertos, devolucoes = []}) {
         proc: dentro?.proc ?? null,
         entradaMaquina: dentro?.entrada ?? null,
         operadorEntrada: dentro?.operador ?? null,
-        devolucao: devolucao ?? null
+        devolucao: devolucao ?? null,
+        envio: status === 'enviado' ? enviados.get(bag.id) : null,
+        mistura: status === 'misturado' ? misturados.get(bag.id) : null
       });
     }
   }

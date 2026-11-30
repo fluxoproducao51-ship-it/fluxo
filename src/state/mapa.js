@@ -25,7 +25,15 @@ function fontesDe(lote, {misturas, balances}) {
   }
   if (lote.origem?.tipo === 'mistura') {
     const mix = misturas.find(m => m.id === lote.origem.mistura);
-    return (mix?.itens ?? []).map(i => ({lote: i.lote, estoque: i.de === 'estoque', etapa: balances.get(i.lote)?.proxima ?? 0, peso: i.peso}));
+    // Several bags of one lot make a single line on the map, with their weight added up.
+    const porLote = new Map();
+    for (const i of mix?.itens ?? []) {
+      const atual = porLote.get(i.lote) ?? {lote: i.lote, estoque: i.de === 'estoque', etapa: balances.get(i.lote)?.proxima ?? 0, peso: 0, bags: 0};
+      atual.peso += i.peso;
+      if (i.bag) atual.bags += 1;
+      porLote.set(i.lote, atual);
+    }
+    return [...porLote.values()];
   }
   return [];
 }

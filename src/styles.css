@@ -1586,3 +1586,112 @@ button.lote-chip:hover { background: var(--accent); color: var(--accent-fg); }
 .notif-item-corpo small { font-size: 11.5px; color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .notif-vazio { display: flex; align-items: center; gap: 8px; padding: 18px 14px; font-size: 13px; color: var(--ok); }
 .notif-rodape { display: flex; justify-content: space-between; padding: 8px 14px; border-top: 1px solid var(--line); font-size: 13px; }
+
+/* Estoque geral: search and one lot's summary */
+.eg-busca { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; padding: 0 12px; min-height: 44px; background: var(--surface); border: 1px solid var(--line); color: var(--muted); }
+.eg-busca:focus-within { border-color: var(--accent); box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent) 15%, transparent); }
+.eg-busca input { flex: 1 1 220px; min-width: 0; border: 0; outline: 0; background: transparent; font-size: 15px; padding: 10px 0; color: var(--fg); }
+.eg-busca input::-webkit-search-cancel-button { display: none; }
+.eg-busca small { flex-basis: 100%; padding-bottom: 8px; font-size: 12px; color: var(--subtle); }
+.eg-fechar { display: inline-grid; place-items: center; width: 28px; height: 28px; border-radius: 4px; color: var(--muted); }
+.eg-fechar:hover { background: var(--surface-2); color: var(--fg); }
+.eg-resumo { display: grid; gap: 16px; border-left: 4px solid var(--accent); }
+.eg-resumo-topo { display: flex; justify-content: space-between; align-items: flex-start; gap: 12px; flex-wrap: wrap; }
+.eg-resumo-topo h2 { margin: 0; font-size: 18px; font-weight: 600; display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+.eg-resumo-topo p { margin: 4px 0 0; font-size: 13px; color: var(--muted); }
+.eg-resumo-acoes { display: flex; align-items: center; gap: 6px; }
+.eg-resumo-numeros { display: grid; grid-template-columns: repeat(auto-fill, minmax(130px, 1fr)); gap: 8px; }
+.eg-resumo-numeros div { display: grid; gap: 2px; padding: 8px 10px; background: var(--surface-2); border-top: 3px solid var(--line); }
+.eg-resumo-numeros div.com-cor { border-top-color: var(--c); }
+.eg-resumo-numeros span { font-size: 12px; color: var(--muted); }
+.eg-resumo-numeros b { font-family: var(--mono); font-size: 16px; font-weight: 600; }
+.eg-etapas { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 0; }
+.eg-etapa { position: relative; display: grid; grid-template-columns: 24px minmax(0, 1fr); gap: 8px; padding: 0 12px 0 0; }
+.eg-etapa::after { content: ''; position: absolute; left: 30px; right: 4px; top: 11px; height: 2px; background: var(--line); }
+.eg-etapa:last-child::after { display: none; }
+.eg-etapa.feita::after { background: #15803d; }
+.eg-etapa > div { display: grid; gap: 2px; padding-top: 28px; margin-left: -32px; min-width: 0; }
+.eg-etapa b { font-size: 13px; font-weight: 600; }
+.eg-etapa small { font-size: 12px; color: var(--muted); }
+.eg-etapa .eg-etapa-estado { font-weight: 600; }
+.eg-etapa-bola { position: relative; z-index: 1; display: inline-grid; place-items: center; width: 24px; height: 24px; border-radius: 50%; font-size: 11px; font-weight: 700; background: var(--surface); border: 2px solid var(--line); color: var(--subtle); }
+.eg-etapa.feita .eg-etapa-bola { background: #15803d; border-color: #15803d; color: #fff; }
+.eg-etapa.feita .eg-etapa-estado { color: #15803d; }
+.eg-etapa.rodando .eg-etapa-bola { background: #0b62c4; border-color: #0b62c4; color: #fff; }
+.eg-etapa.rodando .eg-etapa-estado { color: #0b62c4; }
+.eg-etapa.aguardando .eg-etapa-bola { border-color: #b45309; color: #b45309; }
+.eg-etapa.aguardando .eg-etapa-estado { color: #b45309; }
+.eg-resumo-filhos { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; font-size: 13px; color: var(--muted); }
+.eg .dtable tbody tr.on td { background: var(--surface-2); }
+.eg .dtable tbody tr.on td:first-child { box-shadow: inset 3px 0 0 var(--accent); }
+@media (max-width: 860px) {
+  .eg-etapas { grid-template-columns: 1fr; gap: 12px; }
+  .eg-etapa::after { display: none; }
+  .eg-etapa > div { padding-top: 2px; margin-left: 0; }
+}
+.saida-bag.fica .saida-destino { color: var(--run); font-weight: 600; }
+.saida-bag.fica > span:first-child, .saida-bag.fica > .num { color: var(--muted); }
+.split-todos { display: grid; grid-template-columns: 90px minmax(0, 1fr) minmax(0, 1fr); gap: 8px; padding: 10px; margin-bottom: 4px; background: var(--surface-2); border: 1px solid var(--line); max-width: 760px; }
+.split-todos .field { margin: 0; }
+@media (max-width: 860px) { .split-todos { grid-template-columns: 90px 1fr; } .split-todos .field:last-child { grid-column: 1 / -1; } }
+.lote-volume.bag-enviado { opacity: 0.7; }
+.envio-bags { margin-top: 18px; display: grid; gap: 10px; }
+.envio-bags-lista { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 6px; max-height: 240px; overflow: auto; padding: 2px; }
+.envio-bag { display: grid; grid-template-columns: auto minmax(0, 1fr); column-gap: 8px; align-items: center; padding: 8px 10px; border: 1px solid var(--line); background: var(--canvas); cursor: pointer; font-size: 13px; }
+.envio-bag input { grid-row: span 3; accent-color: var(--accent); width: 16px; height: 16px; }
+.envio-bag span { color: var(--muted); font-size: 12px; }
+.envio-bag.on { border-color: var(--accent); box-shadow: inset 0 0 0 1px var(--accent); }
+.envio-bags-total { margin: 0; font-size: 13px; color: var(--muted); }
+.envio-bags-total b { color: var(--fg); }
+.lote-volume.bag-misturado { opacity: 0.7; }
+
+/* Misturas: bags of production lots going into a mix */
+.mix-nova { display: grid; gap: 22px; }
+.mix-nova-topo { display: flex; justify-content: space-between; align-items: center; gap: 12px; }
+.mix-passo { display: grid; gap: 12px; }
+.mix-passo h3 { margin: 0; display: flex; align-items: center; gap: 10px; font-size: 15px; font-weight: 600; }
+.mix-passo h3 span { display: inline-grid; place-items: center; width: 24px; height: 24px; border-radius: 50%; background: var(--accent); color: var(--accent-fg); font-size: 12px; }
+.mix-fontes { display: grid; gap: 10px; }
+.mix-fonte { display: grid; gap: 10px; padding: 12px; border: 1px solid var(--line); background: var(--surface); }
+.mix-fonte.on { border-color: var(--accent); }
+.mix-fonte.bloqueada { opacity: 0.6; }
+.mix-fonte-topo { display: flex; justify-content: space-between; align-items: center; gap: 12px; flex-wrap: wrap; }
+.mix-fonte-topo > div { display: grid; gap: 2px; min-width: 0; }
+.mix-fonte-topo span { font-size: 13px; color: var(--muted); }
+.mix-bloqueio { color: var(--stop); font-size: 12px; }
+.mix-resumo { display: grid; gap: 8px; padding: 12px 14px; background: var(--surface-2); border: 1px solid var(--line); }
+.mix-resumo-topo { display: flex; justify-content: space-between; align-items: baseline; font-size: 14px; }
+.mix-resumo-topo b.mono { font-size: 18px; }
+.mix-nova-rodape { display: flex; justify-content: space-between; align-items: center; gap: 12px; flex-wrap: wrap; padding-top: 14px; border-top: 1px solid var(--line); }
+.mix-andamento { display: flex; flex-wrap: wrap; gap: 6px 14px; margin-top: 12px; font-size: 12.5px; color: var(--muted); }
+.mix-card .status { font-size: 11px; vertical-align: middle; margin-left: 6px; }
+.mix-por-peso { display: flex; align-items: flex-end; gap: 12px; flex-wrap: wrap; }
+.mix-por-peso .field { margin: 0; width: 200px; }
+.mix-por-peso small { flex-basis: 100%; color: var(--subtle); font-size: 12px; }
+
+/* Operator: production or mixing */
+.op-topo { display: flex; justify-content: space-between; align-items: flex-end; gap: 16px; flex-wrap: wrap; }
+.area-escolha { display: inline-flex; padding: 3px; gap: 3px; background: var(--surface-2); border: 1px solid var(--line); }
+.area-aba { display: inline-flex; align-items: center; gap: 8px; height: 40px; padding: 0 18px; font-size: 15px; font-weight: 600; color: var(--muted); }
+.area-aba:hover { color: var(--fg); }
+.area-aba.on { background: var(--surface); color: var(--fg); box-shadow: 0 1px 3px rgba(15, 23, 42, 0.12); }
+.area-aba.on:last-child { color: #6250d6; }
+.area-aba .seg-n { font-size: 11px; font-weight: 600; }
+.mapa-area { margin: 0; font-size: 13px; font-weight: 700; color: var(--fg); }
+.estoque-areas { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
+.estoque-area { display: grid; gap: 2px; text-align: left; padding: 14px 18px; background: var(--surface); border: 1px solid var(--line); border-top: 4px solid var(--line); }
+.estoque-area span { font-size: 14px; font-weight: 600; color: var(--muted); }
+.estoque-area b { font-family: var(--mono); font-size: 24px; font-weight: 600; }
+.estoque-area small { font-size: 12px; color: var(--subtle); }
+.estoque-area:hover { box-shadow: 0 1px 6px rgba(15, 23, 42, 0.08); }
+.estoque-area.on { border-top-color: var(--accent); box-shadow: inset 0 0 0 1px var(--accent); }
+.estoque-area.on span { color: var(--fg); }
+@media (max-width: 640px) { .estoque-areas { grid-template-columns: 1fr; } }
+.eg-topo-filtros { display: flex; gap: 12px; align-items: flex-start; flex-wrap: wrap; }
+.eg-topo-filtros .seg { flex-wrap: nowrap; }
+.eg-topo-filtros .seg-btn { height: 44px; }
+.eg-topo-filtros .eg-busca { flex: 1 1 320px; }
+.rota-info { font-size: 12.5px; color: var(--muted); }
+.eg-etapa.pulada .eg-etapa-bola { border-style: dashed; color: var(--subtle); }
+.eg-etapa.pulada b, .eg-etapa.pulada .eg-etapa-estado { color: var(--subtle); }
+.eg-etapa .eg-etapa-separou { color: #15803d; }

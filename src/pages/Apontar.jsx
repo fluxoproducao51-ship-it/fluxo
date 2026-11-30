@@ -11,6 +11,7 @@ import {Status} from '../ui/Status.jsx';
 import {pode} from '../state/perfis.js';
 import {Corpo, EASE_OUT, Passos, Rodape} from '../ui/Wizard.jsx';
 import {AdicionarBags, BagsDoProcesso, FinalizarBags, IniciarBags} from './ProducaoBags.jsx';
+import {areaDoProcesso} from '../state/mistura.js';
 
 // Under three minutes a kg/h figure is noise, not productivity.
 const MIN_HORAS = 0.05;
@@ -42,27 +43,56 @@ const PARTES = {
   lancamentos: {titulo: 'Meus lançamentos', sub: 'Os processos que você finalizou hoje.'}
 };
 
+// Production and mixing never share a screen: the operator picks the area, and every list below
+// (machines, bags waiting, running processes, postings) shows that area only.
+function EscolherArea() {
+  const {area, setArea, abertos, loteDe} = useStore();
+  const rodando = {producao: 0, mistura: 0};
+  for (const p of abertos) rodando[areaDoProcesso(p, loteDe)] += 1;
+  return (
+    <div className="area-escolha" role="tablist" aria-label="Área">
+      {[
+        ['producao', 'Produção'],
+        ['mistura', 'Mistura']
+      ].map(([id, rotulo]) => (
+        <button key={id} type="button" role="tab" aria-selected={area === id} className={`area-aba ${area === id ? 'on' : ''}`} onClick={() => area !== id && setArea(id)}>
+          <Icon name={id === 'mistura' ? 'layers' : 'factory'} size={16} />
+          {rotulo}
+          {rodando[id] > 0 && <span className="seg-n">{rodando[id]} rodando</span>}
+        </button>
+      ))}
+    </div>
+  );
+}
+
 export function Apontar({initial, parte, onGo}) {
-  const {abertos, balances, maquina = '', setMaquina} = useStore();
+  const {abertosArea: abertos, balances, lotes, naArea, area, maquina = '', setMaquina} = useStore();
   const [finalizando, setFinalizando] = useState(null);
   const cargas = useMemo(() => {
     const mapa = new Map();
     const soma = setor => mapa.set(setor, (mapa.get(setor) ?? 0) + 1);
     abertos.forEach(p => soma(p.setor));
-    for (const b of balances.values()) {
+    for (const l of lotes) {
+      const b = balances.get(l.lote);
       // Bag lots can wait at one machine while other bags run in another.
-      if (b.aberto && (b.porBag || !b.processo)) b.steps.forEach(s => s.setor && s.pend > 0 && soma(s.setor));
+      if (b?.aberto && naArea(l) && (b.porBag || !b.processo)) b.steps.forEach(s => s.setor && s.pend > 0 && soma(s.setor));
     }
     return [...mapa.entries()].sort((a, b) => a[0].localeCompare(b[0]));
-  }, [abertos, balances]);
+  }, [abertos, balances, lotes, area]);
   // Stopped machines come first: they are the ones waiting for someone.
   const naMaquina = abertos.filter(p => !maquina || p.setor === maquina).sort((a, b) => pausado(b) - pausado(a));
   const aberto = abertos.find(p => p.id === finalizando);
   return (
     <main className="page" style={{gap: 20}}>
-      <div>
-        <h1 className="page-title">{PARTES[parte].titulo}</h1>
-        <p className="page-sub">{PARTES[parte].sub}</p>
+      <div className="op-topo">
+        <div>
+          <h1 className="page-title">
+            {PARTES[parte].titulo}
+            {area === 'mistura' ? ' · mistura' : ''}
+          </h1>
+          <p className="page-sub">{PARTES[parte].sub}</p>
+        </div>
+        <EscolherArea />
       </div>
       {parte === 'andamento' && (
         <section className="maq-escolha">
@@ -103,7 +133,7 @@ export function Apontar({initial, parte, onGo}) {
           </section>
         ) : (
           <section className="panel op-vazio">
-            {maquina ? `Nenhum processo em andamento em ${title(maquina)}.` : 'Nenhum processo em andamento.'}
+            {maquina ? `Nenhum processo em andamento em ${title(maquina)}.` : area === 'mistura' ? 'Nenhuma mistura em andamento.' : 'Nenhum processo em andamento.'}
             <Button variant="primary" size="lg" icon="play" label="Iniciar processo" onClick={() => onGo('apontar')} />
           </section>
         ))}
@@ -291,10 +321,10 @@ function PararMaquina({proc, onClose}) {
 /* ---------- The operator's own records ---------- */
 
 function MeusLancamentos() {
-  const {apontamentos, perfil} = useStore();
+  const {apontamentos, perfil, naArea} = useStore();
   const hoje = localDate(new Date().toISOString());
   const nome = perfil.nome.toUpperCase();
-  const lista = apontamentos.filter(a => a.data === hoje && a.operador === nome).reverse();
+  const lista = apontamentos.filter(a => a.data === hoje && a.operador === nome && naArea(a.lote)).reverse();
   return (
     <section>
       <div className="dtable-wrap">

@@ -93,7 +93,7 @@ export function Maquinas() {
 
   // A machine still in use can't go: routes and lots would point at something that no longer exists.
   const impedimentos = nome => {
-    const rotas = cadastros.rotas.filter(r => r.etapas.includes(nome)).length;
+    const rotas = [...cadastros.rotas, ...cadastros.rotasMistura].filter(r => r.etapas.includes(nome)).length;
     const rodando = abertos.filter(p => p.setor === nome).length;
     const naFila = [...balances.values()].filter(b => b.steps.some(s => s.setor === nome && s.pend > 0)).length;
     return [
@@ -167,7 +167,7 @@ export function Maquinas() {
             <tbody>
               {lista.map(m => {
                 const procs = abertos.filter(p => p.setor === m.nome);
-                const rotas = cadastros.rotas.filter(r => r.etapas.includes(m.nome)).length;
+                const rotas = [...cadastros.rotas, ...cadastros.rotasMistura].filter(r => r.etapas.includes(m.nome)).length;
                 if (editando?.nome === m.nome)
                   return (
                     <tr key={m.nome} className="maq-editando">

@@ -1,7 +1,11 @@
 import {useMemo, useState} from 'react';
 import {useStore} from '../state/store.jsx';
-import {kg, materialDe, materialDoBag, title, today} from '../state/data.js';
+import {date, kg, materialDe, materialDoBag, pesado, title, today} from '../state/data.js';
+import {obtidoDe} from '../state/balance.js';
+import {areaDoLote, ehMistura} from '../state/mistura.js';
+import {Button} from '../ui/Button.jsx';
 import {Icon} from '../ui/Icon.jsx';
+import {Status} from '../ui/Status.jsx';
 
 // What the plant holds right now, in three groups: waiting for a machine, inside one, and finished.
 // Every chart filters the list below when clicked.
@@ -24,7 +28,7 @@ const faixaDe = d => IDADES.find(f => d <= f.ate).id;
 function linhasDoEstoque({lotes, balances}) {
   const linhas = [];
   const add = (l, grupo, material, setor, peso, desde) => {
-    if (peso > 0) linhas.push({lote: l.lote, cliente: l.cliente, material, grupo, setor, kg: Math.round(peso), dias: dias(desde)});
+    if (peso > 0) linhas.push({lote: l.lote, cliente: l.cliente, area: areaDoLote(l), material, grupo, setor, kg: Math.round(peso), dias: dias(desde)});
   };
   for (const l of lotes) {
     const b = balances.get(l.lote);
@@ -168,9 +172,211 @@ function Idade({linhas, ativo, onEscolher, setDica}) {
   );
 }
 
+const sem = t => (t ?? '').toString().normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
+
+// Where one lot is in its route, step by step: what each machine already did, what is running in it
+// and what is still waiting for it.
+// A step nobody reached is not always still to come: once nothing is left waiting or running, the
+// material already left the route (separated into child lots, sent to stock early). Those steps
+// were skipped, and the one where it left says why.
+function etapasDoLote(b) {
+  const encerrou = b.pend + b.maquina <= 0 && b.apontamentos.length > 0;
+  let saiuEm = null;
+  return b.rota.map((setor, i) => {
+    const feitos = b.apontamentos.filter(a => a.setor === setor);
+    const usado = feitos.reduce((s, a) => s + (a.usado ?? 0), 0);
+    const obtido = feitos.reduce((s, a) => s + obtidoDe(a), 0);
+    const rodando = b.processos.filter(p => p.setor === setor).reduce((s, p) => s + p.usado, 0);
+    const aguardando = b.steps[i]?.pend ?? 0;
+    const datas = feitos.map(a => a.data).filter(Boolean).sort();
+    const separou = feitos.flatMap(a => a.separacao ?? []);
+    let estado = rodando > 0 ? 'rodando' : aguardando > 0 ? 'aguardando' : usado > 0 ? 'feita' : 'falta';
+    if (estado === 'falta' && encerrou) estado = 'pulada';
+    const motivo = estado === 'pulada' ? saiuEm : null;
+    if (separou.length && !saiuEm) saiuEm = {setor, filhos: separou};
+    return {setor, usado, obtido, rodando, aguardando, estado, separou, motivo, de: datas[0], ate: datas[datas.length - 1]};
+  });
+}
+
+const ESTADOS_ETAPA = {
+  feita: {rotulo: 'Concluída', icone: 'check'},
+  rodando: {rotulo: 'Rodando', icone: 'play'},
+  aguardando: {rotulo: 'Aguardando', icone: null},
+  falta: {rotulo: 'Não chegou', icone: null},
+  pulada: {rotulo: 'Não passou', icone: null}
+};
+
+// Where a child lot's material is now, in a word or two.
+function ondeEstaFilho(b) {
+  if (!b) return '';
+  if (b.maquina > 0) return 'em máquina';
+  if (b.pend > 0) return b.proxima >= 0 ? `aguardando ${title(b.rota[b.proxima])}` : 'aguardando';
+  if (b.est > 0) return 'pronto';
+  if (b.enviado > 0) return 'enviado';
+  if (b.misturado > 0) return 'na mistura';
+  return 'sem saldo';
+}
+
+function ResumoDoLote({lote, onFechar, onEscolher}) {
+  const {balances, lotes, misturas, statusDe, abrirLote} = useStore();
+  const b = balances.get(lote.lote);
+  if (!b) return null;
+  // A mix shows the production lots it was made of; a production lot, the mixes it went into.
+  const mix = ehMistura(lote) ? misturas.find(m => m.id === lote.origem.mistura) : null;
+  const fontes = new Map();
+  for (const i of mix?.itens ?? []) {
+    const f = fontes.get(i.lote) ?? {peso: 0, bags: 0};
+    f.peso += i.peso;
+    if (i.bag) f.bags += 1;
+    fontes.set(i.lote, f);
+  }
+  const foiPara = [...new Set(b.misturas.map(m => m.lote))];
+  const etapas = etapasDoLote(b);
+  const filhos = lotes.filter(l => l.origem?.tipo === 'separacao' && l.origem.pai === lote.lote);
+  const pai = lote.origem?.tipo === 'separacao' ? lote.origem.pai : null;
+  const separado = filhos.reduce((s, l) => s + pesado(l), 0);
+  const saidas = b.est + b.enviado + b.misturado + separado > 0;
+  const numeros = [
+    ['Entrou', b.entrada],
+    ['Para processar', b.pend, GRUPOS.fila.cor],
+    ['Em máquina', b.maquina, GRUPOS.maquina.cor],
+    ['Pronto', b.est, GRUPOS.pronto.cor],
+    ['Enviado', b.enviado],
+    ['Separado em lotes filhos', separado],
+    ['Misturado', b.misturado],
+    ['Devolvido', b.devolvido],
+    ['Perda', b.quebra]
+  ].filter(([rotulo, valor]) => valor > 0 || ['Entrou', 'Para processar', 'Em máquina', 'Pronto'].includes(rotulo));
+  const materiais = [...new Set([...(lote.materiais ?? []), ...(lote.bagsMateriais ?? []).filter(Boolean)])];
+  return (
+    <section className="eg-card eg-resumo">
+      <div className="eg-resumo-topo">
+        <div>
+          <h2>
+            Lote <span className="mono">{lote.lote}</span> <Status value={statusDe(lote)} />
+          </h2>
+          <p>
+            {[title(lote.cliente), materiais.map(title).join(', '), `recebido em ${date(lote.data, true)}`, b.porBag && `${b.bags.length} ${b.bags.length === 1 ? 'bag' : 'bags'}`].filter(Boolean).join(' · ')}
+            {pai && (
+              <>
+                {' · '}separado do lote{' '}
+                <button type="button" className="trail-link" onClick={() => onEscolher(pai)}>
+                  {pai}
+                </button>
+              </>
+            )}
+          </p>
+        </div>
+        <div className="eg-resumo-acoes">
+          <Button variant="secondary" size="sm" icon="flow" label="Abrir mapa" onClick={() => abrirLote(lote.lote)} />
+          <button type="button" className="eg-fechar" onClick={onFechar} aria-label="Fechar resumo">
+            <Icon name="x" size={16} />
+          </button>
+        </div>
+      </div>
+
+      <div className="eg-resumo-numeros">
+        {numeros.map(([rotulo, valor, cor]) => (
+          <div key={rotulo} style={cor ? {'--c': cor} : null} className={cor ? 'com-cor' : ''}>
+            <span>{rotulo}</span>
+            <b>{valor > 0 ? kg(valor) : '—'}</b>
+          </div>
+        ))}
+      </div>
+
+      {etapas.length > 0 ? (
+        <ol className="eg-etapas">
+          {etapas.map((e, i) => (
+            <li key={e.setor + i} className={`eg-etapa ${e.estado}`}>
+              <span className="eg-etapa-bola">{ESTADOS_ETAPA[e.estado].icone ? <Icon name={ESTADOS_ETAPA[e.estado].icone} size={12} stroke={2.4} /> : i + 1}</span>
+              <div>
+                <b>{title(e.setor)}</b>
+                <small className="eg-etapa-estado">{ESTADOS_ETAPA[e.estado].rotulo}</small>
+                {e.usado > 0 && (
+                  <small>
+                    Passou {kg(e.usado)}
+                    {e.obtido > 0 && e.obtido !== e.usado ? `, saiu ${kg(e.obtido)}` : ''}
+                    {e.de && ` · ${e.de === e.ate ? date(e.de) : `${date(e.de)} a ${date(e.ate)}`}`}
+                  </small>
+                )}
+                {e.rodando > 0 && <small>{kg(e.rodando)} na máquina agora</small>}
+                {e.aguardando > 0 && <small>{kg(e.aguardando)} esperando</small>}
+                {e.separou.length > 0 && (
+                  <small className="eg-etapa-separou">
+                    Separou em {e.separou.map(f => `${f.lote} (${kg(f.peso)}${f.destino === 'rota' ? ', segue a rota' : ', foi para o estoque'})`).join(', ')}
+                  </small>
+                )}
+                {e.motivo && <small>O material saiu da rota na {title(e.motivo.setor)}, separado em lotes filhos</small>}
+              </div>
+            </li>
+          ))}
+          <li className={`eg-etapa ${saidas ? 'feita' : 'falta'}`}>
+            <span className="eg-etapa-bola">{saidas ? <Icon name="check" size={12} stroke={2.4} /> : <Icon name="bag" size={12} />}</span>
+            <div>
+              <b>{ehMistura(lote) ? 'Estoque da mistura' : 'Estoque'}</b>
+              {b.est > 0 && <small>{kg(b.est)} pronto</small>}
+              {b.enviado > 0 && <small>{kg(b.enviado)} enviado</small>}
+              {b.misturado > 0 && <small>{kg(b.misturado)} foi para mistura</small>}
+              {separado > 0 && <small>{kg(separado)} seguiu nos lotes filhos</small>}
+              {!saidas && <small className="eg-etapa-estado">Nada pronto ainda</small>}
+            </div>
+          </li>
+        </ol>
+      ) : (
+        <p className="eg-vazio">Este lote ainda não tem rota.</p>
+      )}
+
+      {fontes.size > 0 && (
+        <div className="eg-resumo-filhos">
+          <span>Feito com:</span>
+          {[...fontes.entries()].map(([id, f]) => (
+            <button key={id} type="button" className="eg-chip" onClick={() => onEscolher(id)}>
+              <span className="mono">{id}</span> · {f.bags ? `${f.bags} ${f.bags === 1 ? 'bag' : 'bags'} · ` : ''}
+              {kg(f.peso)}
+            </button>
+          ))}
+        </div>
+      )}
+      {foiPara.length > 0 && (
+        <div className="eg-resumo-filhos">
+          <span>Foi para a mistura:</span>
+          {foiPara.map(id => (
+            <button key={id} type="button" className="eg-chip" onClick={() => onEscolher(id)}>
+              <span className="mono">{id}</span>
+            </button>
+          ))}
+        </div>
+      )}
+      {filhos.length > 0 && (
+        <div className="eg-resumo-filhos">
+          <span>Lotes filhos:</span>
+          {filhos.map(f => (
+            <button key={f.lote} type="button" className="eg-chip" onClick={() => onEscolher(f.lote)}>
+              <span className="mono">{f.lote}</span> · {title(materialDe(f))} · {kg(pesado(f))} · {ondeEstaFilho(balances.get(f.lote))}
+            </button>
+          ))}
+        </div>
+      )}
+    </section>
+  );
+}
+
 export function EstoqueGeral() {
-  const {lotes, balances, abrirLote} = useStore();
-  const todas = useMemo(() => linhasDoEstoque({lotes, balances}), [lotes, balances]);
+  const {lotes, balances} = useStore();
+  const [busca, setBusca] = useState('');
+  const [escolhido, setEscolhido] = useState(null);
+  const [area, setArea] = useState('todas');
+  const termo = sem(busca.trim());
+  const bate = (lote, cliente) => !termo || sem(lote).includes(termo) || sem(cliente).includes(termo);
+  const todas = useMemo(() => linhasDoEstoque({lotes, balances}), [lotes, balances]).filter(r => bate(r.lote, r.cliente) && (area === 'todas' || r.area === area));
+  // A lot typed in full (or the only one that matches) opens its summary, even if nothing is left of it in stock.
+  const achados = termo ? lotes.filter(l => bate(l.lote, l.cliente)) : [];
+  const exato = termo ? lotes.find(l => sem(l.lote) === termo) : null;
+  const doResumo = lotes.find(l => l.lote === escolhido) ?? exato ?? (achados.length === 1 ? achados[0] : null);
+  const escolher = lote => {
+    setEscolhido(lote);
+    setTimeout(() => document.querySelector('.eg-resumo')?.scrollIntoView({behavior: 'smooth', block: 'nearest'}), 0);
+  };
   const [filtro, setFiltro] = useState({grupo: null, material: null, cliente: null, setor: null, idade: null});
   const [dica, setDica] = useState(null);
   const muda = campo => valor => setFiltro(f => ({...f, [campo]: valor, ...(campo === 'idade' && valor ? {grupo: 'pronto'} : {})}));
@@ -217,6 +423,46 @@ export function EstoqueGeral() {
         <h1 className="page-title">Estoque geral</h1>
         <p className="page-sub">Tudo o que está na fábrica agora. Clique num número ou numa barra para filtrar.</p>
       </div>
+
+      <div className="eg-topo-filtros">
+        <div className="seg" role="radiogroup" aria-label="Produção ou mistura">
+          {[
+            ['todas', 'Tudo'],
+            ['producao', 'Produção'],
+            ['mistura', 'Mistura']
+          ].map(([id, rotulo]) => (
+            <button key={id} type="button" role="radio" aria-checked={area === id} className={`seg-btn ${area === id ? 'on' : ''}`} onClick={() => setArea(id)}>
+              {rotulo}
+            </button>
+          ))}
+        </div>
+      <div className="eg-busca">
+        <Icon name="search" size={16} />
+        <input
+          type="search"
+          value={busca}
+          onChange={e => {
+            setBusca(e.target.value);
+            setEscolhido(null);
+          }}
+          placeholder="Procurar lote ou cliente"
+          aria-label="Procurar lote ou cliente"
+        />
+        {busca && (
+          <button type="button" className="eg-fechar" onClick={() => (setBusca(''), setEscolhido(null))} aria-label="Limpar busca">
+            <Icon name="x" size={14} />
+          </button>
+        )}
+        {termo && !doResumo && achados.length > 1 && (
+          <small>
+            {achados.length} lotes encontrados. Clique num lote da lista para ver o resumo.
+          </small>
+        )}
+        {termo && !achados.length && <small>Nenhum lote ou cliente com "{busca.trim()}".</small>}
+      </div>
+      </div>
+
+      {doResumo && <ResumoDoLote lote={doResumo} onFechar={() => (setEscolhido(null), exato || achados.length === 1 ? setBusca('') : null)} onEscolher={escolher} />}
 
       <section className="eg-tiles">
         {ORDEM.map(g => {
@@ -275,7 +521,7 @@ export function EstoqueGeral() {
       <section className="eg-card">
         <div className="eg-card-topo">
           <h3>Lotes ({lista.length})</h3>
-          <small>Clique num lote para abrir o mapa</small>
+          <small>Clique num lote para ver por onde ele passou</small>
         </div>
         {lista.length ? (
           <div className="dtable-wrap">
@@ -293,7 +539,7 @@ export function EstoqueGeral() {
               </thead>
               <tbody>
                 {lista.map(r => (
-                  <tr key={r.lote} onClick={() => abrirLote(r.lote)}>
+                  <tr key={r.lote} className={doResumo?.lote === r.lote ? 'on' : ''} onClick={() => escolher(r.lote)}>
                     <td className="mono">{r.lote}</td>
                     <td className="ell">{title(r.cliente)}</td>
                     <td className="ell">{[...r.materiais].map(title).join(', ')}</td>

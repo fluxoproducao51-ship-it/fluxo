@@ -3,14 +3,24 @@ import {computeBalances, filaDe, statusFrom} from './balance.js';
 import {aoMudar, carregarTudo, diferencas, gravar, mensagemDeErro, supabase} from './banco.js';
 import {semLote} from './excluir.js';
 import {concluirPasso} from './crm.js';
+import {areaDoLote, areaDoProcesso} from './mistura.js';
 
 const MAQUINA_KEY = 'fluxo:maquina';
+// The shop floor works either production or mixing; each tablet remembers which.
+const AREA_KEY = 'fluxo:area';
 
 function lerMaquina() {
   try {
     return localStorage.getItem(MAQUINA_KEY) ?? '';
   } catch {
     return '';
+  }
+}
+function lerArea() {
+  try {
+    return localStorage.getItem(AREA_KEY) === 'mistura' ? 'mistura' : 'producao';
+  } catch {
+    return 'producao';
   }
 }
 
@@ -76,6 +86,24 @@ function reducer(state, action) {
         cadastros: filhos.length ? remember(st.cadastros, {materiais: filhos.flatMap(f => f.materiais)}) : st.cadastros
       };
     }
+    case 'sairBags': {
+      // Some bags finished together; the ones not posted keep running in the machine.
+      const saem = new Set(action.bags);
+      const ajustes = action.ajustes ?? {};
+      const st = mapAberto(state, action.id, p => {
+        // The bags that stay may have received (or given) material from the ones that left.
+        const bags = (p.bags ?? []).filter(e => !saem.has(e.bag)).map(e => (ajustes[e.bag] != null ? {...e, peso: ajustes[e.bag]} : e));
+        const lote = bags.some(e => e.lote === p.lote) ? p.lote : bags[0]?.lote ?? p.lote;
+        return {...p, bags, lote, usado: bags.reduce((s, e) => s + e.peso, 0)};
+      });
+      const filhos = action.filhos ?? [];
+      return {
+        ...st,
+        apontamentos: [...st.apontamentos, ...action.aps],
+        lotes: filhos.length ? [...st.lotes, ...filhos] : st.lotes,
+        cadastros: filhos.length ? remember(st.cadastros, {materiais: filhos.flatMap(f => f.materiais)}) : st.cadastros
+      };
+    }
     case 'retirarBag':
       return mapAberto(state, action.id, p => {
         const bags = (p.bags ?? []).filter(e => e.bag !== action.bag);
@@ -126,6 +154,11 @@ function reducer(state, action) {
       return {...state, cadastros: {...state.cadastros, [action.lista]: next}};
     }
     case 'salvarRota': {
+      if (action.rota.tipo === 'mistura') {
+        const lista = state.cadastros.rotasMistura;
+        const existe = lista.some(r => r.id === action.rota.id);
+        return {...state, cadastros: {...state.cadastros, rotasMistura: existe ? lista.map(r => (r.id === action.rota.id ? action.rota : r)) : [...lista, action.rota]}};
+      }
       // A material belongs to one route: linking it here takes it off any other.
       const ligados = new Set(action.rota.materiais);
       const rotas = state.cadastros.rotas.map(r => ({...r, materiais: r.materiais.filter(m => !ligados.has(m))}));
@@ -156,9 +189,14 @@ function reducer(state, action) {
     case 'excluirLote':
       return semLote(state, action.lote);
     case 'removerRota':
-      return {...state, cadastros: {...state.cadastros, rotas: state.cadastros.rotas.filter(r => r.id !== action.id)}};
+      return {
+        ...state,
+        cadastros: {...state.cadastros, rotas: state.cadastros.rotas.filter(r => r.id !== action.id), rotasMistura: state.cadastros.rotasMistura.filter(r => r.id !== action.id)}
+      };
     case 'maquina':
       return {...state, maquina: action.maquina};
+    case 'area':
+      return {...state, area: action.area, maquina: ''};
     case 'crmSalvar': {
       const lista = state.crm[action.colecao];
       const antes = lista.find(i => i.id === action.item.id);
@@ -199,7 +237,7 @@ function reducer(state, action) {
 const Store = createContext(null);
 
 export function StoreProvider({children, perfil, inicial}) {
-  const [state, dispatch] = useReducer(reducer, undefined, () => ({...inicial, perfil, maquina: lerMaquina()}));
+  const [state, dispatch] = useReducer(reducer, undefined, () => ({...inicial, perfil, maquina: lerMaquina(), area: lerArea()}));
   const [toast, setToast] = useState(null);
   const [dialog, setDialog] = useState(null);
   const navigator = useRef(null);
@@ -258,8 +296,13 @@ export function StoreProvider({children, perfil, inicial}) {
     const balancoDe = id => balances.get(id);
     const statusDe = lote => statusFrom(lote, balances.get(lote.lote), ordemDe(lote.lote));
     const ativos = lista => state.cadastros[lista].filter(i => i.ativo).map(i => i.nome);
+    // What the shop floor sees in the area it is working: production or mixing.
+    const naArea = lote => areaDoLote(typeof lote === 'string' ? loteDe(lote) : lote) === state.area;
+    const abertosArea = state.abertos.filter(p => areaDoProcesso(p, loteDe) === state.area);
     return {
       ...state,
+      naArea,
+      abertosArea,
       balances,
       fila,
       ordemDe,
@@ -270,7 +313,7 @@ export function StoreProvider({children, perfil, inicial}) {
       toast,
       notify,
       dismissToast: () => setToast(null),
-      abrirLote: lote => navigator.current?.('mapa', {lote}),
+      abrirLote: lote => navigator.current?.(areaDoLote(loteDe(lote)) === 'mistura' ? 'mapamistura' : 'mapa', {lote}),
       dialog,
       openDialog: setDialog,
       closeDialog: () => setDialog(null),
@@ -286,6 +329,7 @@ export function StoreProvider({children, perfil, inicial}) {
       adicionarBags: (id, bags) => dispatch({type: 'adicionarBags', id, bags}),
       retirarBag: (id, bag) => dispatch({type: 'retirarBag', id, bag}),
       sairBag: (id, bag, ap, filhos = []) => dispatch({type: 'sairBag', id, bag, ap, filhos}),
+      sairBags: (id, bags, aps, filhos, ajustes) => dispatch({type: 'sairBags', id, bags, aps, filhos, ajustes}),
       finalizar: payload => dispatch({type: 'finalizar', ...payload}),
       mudarRota: (lote, rota) => dispatch({type: 'rota', lote, rota, por: state.perfil.nome}),
       misturar: payload => dispatch({type: 'misturar', ...payload}),
@@ -304,6 +348,15 @@ export function StoreProvider({children, perfil, inicial}) {
           // Without storage the choice lasts for this visit.
         }
         dispatch({type: 'maquina', maquina});
+      },
+      setArea: area => {
+        try {
+          localStorage.setItem(AREA_KEY, area);
+          localStorage.setItem(MAQUINA_KEY, '');
+        } catch {
+          // Without storage the choice lasts for this visit.
+        }
+        dispatch({type: 'area', area});
       },
       crmSalvar: (colecao, item) => dispatch({type: 'crmSalvar', colecao, item}),
       crmPasso: (negocioId, extra) => dispatch({type: 'crmPasso', negocioId, extra}),

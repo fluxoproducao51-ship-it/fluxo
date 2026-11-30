@@ -5,14 +5,14 @@ export const PERFIS = {
     cargo: 'Gerente',
     resumo: 'Vê tudo',
     inicio: 'painel',
-    paginas: ['painel', 'estoquegeral', 'pcp', 'mapa', 'lotes', 'relatorios', 'historicomaquinas', 'historicobags', 'recebimento', 'producao', 'apontar', 'andamento', 'misturas', 'estoque', 'maquinas', 'cadastros', 'usuarios', 'crm', 'crmempresas', 'crmatividades', 'crmhistorico', 'crmindicadores'],
+    paginas: ['painel', 'estoquegeral', 'pcp', 'mapa', 'mapamistura', 'lotes', 'relatorios', 'historicomaquinas', 'historicobags', 'recebimento', 'producao', 'apontar', 'andamento', 'misturas', 'estoque', 'maquinas', 'cadastros', 'usuarios', 'crm', 'crmempresas', 'crmatividades', 'crmhistorico', 'crmindicadores'],
     acoes: ['editarRota', 'apontar', 'enviar', 'excluirLote', 'devolver', 'verMapa', 'verFicha']
   },
   pcp: {
     cargo: 'Planejamento e controle',
     resumo: 'Central do PCP, mapa, estoque, rotas e máquinas',
     inicio: 'pcp',
-    paginas: ['pcp', 'estoquegeral', 'mapa', 'lotes', 'relatorios', 'historicomaquinas', 'historicobags', 'producao', 'estoque', 'rotas', 'materiais', 'maquinas'],
+    paginas: ['pcp', 'estoquegeral', 'mapa', 'mapamistura', 'lotes', 'relatorios', 'historicomaquinas', 'historicobags', 'producao', 'misturas', 'estoque', 'rotas', 'rotasmistura', 'materiais', 'maquinas'],
     acoes: ['editarRota', 'enviar', 'excluirLote', 'devolver', 'verMapa', 'verFicha']
   },
   logistica: {

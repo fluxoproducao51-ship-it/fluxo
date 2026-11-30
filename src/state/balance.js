@@ -50,7 +50,7 @@ export function computeBalances({lotes, apontamentos, misturas, envios, ordens, 
   const map = new Map();
   // Lots worked bag by bag: the steps are filled from where each bag is, not from weight moving
   // between buckets.
-  const estados = estadoDosBags({lotes, apontamentos, abertos, devolucoes});
+  const estados = estadoDosBags({lotes, apontamentos, abertos, devolucoes, envios, misturas});
   const bagsPorLote = new Map();
   for (const e of estados.values()) bagsPorLote.set(e.lote, [...(bagsPorLote.get(e.lote) ?? []), e]);
   for (const l of lotes) {
@@ -163,6 +163,12 @@ export function computeBalances({lotes, apontamentos, misturas, envios, ordens, 
     for (const item of mix.itens) {
       const b = map.get(item.lote);
       if (!b) continue;
+      // A bag taken by name already left the stock with its own state.
+      if (item.bag && b.porBag) {
+        b.misturado += item.peso;
+        if (!b.misturas.includes(mix)) b.misturas.push(mix);
+        continue;
+      }
       if (item.de === 'estoque') b.est -= item.peso;
       else {
         let left = item.peso;
@@ -179,7 +185,8 @@ export function computeBalances({lotes, apontamentos, misturas, envios, ordens, 
   for (const envio of envios) {
     const b = map.get(envio.lote);
     if (!b) continue;
-    b.est -= envio.peso;
+    // Bags shipped by name already left the stock with their own state.
+    if (!(b.porBag && envio.bags?.length)) b.est -= envio.peso;
     b.enviado += envio.peso;
     b.envios.push(envio);
   }
@@ -204,6 +211,11 @@ export function statusFrom(lote, b, ordem) {
   if (b?.rota.length && b.pend > 0) return 'AGUARDANDO INICIO';
   if (b?.est > 0 && !b.pend) return 'A PRONTA ENTREGA';
   if (lote.status === 'ENTREGUE' || (b?.enviado > 0 && !b.pend && !b.est)) return 'ENTREGUE';
+  // Nothing left here because the material went on in other lots: the lot did finish.
+  if (b?.entrada > 0 && !b.pend && !b.maquina && !b.est) {
+    if (b.misturado > 0) return 'MISTURADO';
+    if (b.apontamentos.some(a => a.separacao?.length)) return 'SEPARADO';
+  }
   if (ordem) return ordem.status;
   if (b?.est > 0) return 'A PRONTA ENTREGA';
   if (b?.aberto && b.pend > 0) return 'AGUARDANDO INICIO';

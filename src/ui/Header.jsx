@@ -25,7 +25,8 @@ const GROUPS = [
       {id: 'painel', label: 'Painel', icon: 'home'},
       {id: 'estoquegeral', label: 'Estoque geral', icon: 'chart'},
       {id: 'pcp', label: 'Central do PCP', icon: 'bell'},
-      {id: 'mapa', label: 'Mapa do lote', icon: 'flow'},
+      {id: 'mapa', label: 'Mapa lote produção', icon: 'flow'},
+      {id: 'mapamistura', label: 'Mapa lote mistura', icon: 'flow'},
       {id: 'lotes', label: 'Lotes', icon: 'layers'},
       {id: 'relatorios', label: 'Relatórios', icon: 'chart'},
       {id: 'historicomaquinas', label: 'Histórico por máquina', icon: 'engrenagem'},
@@ -47,7 +48,8 @@ const GROUPS = [
   {
     title: 'Configuração',
     items: [
-      {id: 'rotas', label: 'Rotas', icon: 'flow'},
+      {id: 'rotas', label: 'Rotas produção', icon: 'flow'},
+      {id: 'rotasmistura', label: 'Rotas mistura', icon: 'flow'},
       {id: 'materiais', label: 'Materiais', icon: 'bag'},
       {id: 'maquinas', label: 'Máquinas', icon: 'engrenagem'},
       {id: 'cadastros', label: 'Cadastros', icon: 'bag'},
@@ -157,7 +159,7 @@ function BottomNav({active, onGo, itens}) {
 }
 
 export function Header({page, onGo}) {
-  const {fila, perfil, abertos, maquina} = useStore();
+  const {fila, perfil, abertosArea: abertos, maquina} = useStore();
   const active = page;
   const running = fila.filter(o => o.status === 'EM PROCESSO').length;
   const titulo = ALL.find(p => p.id === page)?.label;

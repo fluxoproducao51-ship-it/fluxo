@@ -15,6 +15,8 @@ export function situacaoDoBag(bag) {
   if (bag.status === 'maquina') return `Na ${title(bag.setor)} desde ${quando(bag.entradaMaquina)}`;
   if (bag.status === 'fila') return bag.setor ? `Aguardando ${title(bag.setor)}` : 'Aguardando rota do PCP';
   if (bag.status === 'estoque') return 'Em estoque';
+  if (bag.status === 'enviado') return `Enviado${bag.envio?.cliente ? ` para ${title(bag.envio.cliente)}` : ''}${bag.envio?.data ? ` em ${date(bag.envio.data)}` : ''}`;
+  if (bag.status === 'misturado') return `Foi para a mistura ${bag.mistura?.lote ?? ''}`.trim();
   if (bag.status === 'separado') return 'Separado em lotes filhos';
   if (bag.status === 'juntado') return 'Saiu vazio · juntado aos outros bags';
   if (bag.status === 'devolvido') return 'Devolvido ao cliente';

@@ -8,7 +8,8 @@ import {Chips} from './Producao.jsx';
 import {RotaEditor} from '../ui/RotaEditor.jsx';
 
 const LISTAS = [
-  {value: 'rotas', label: 'Rotas', hint: 'Sequência de máquinas de cada material.'},
+  {value: 'rotas', label: 'Rotas produção', hint: 'Sequência de máquinas de cada material.'},
+  {value: 'rotasMistura', label: 'Rotas mistura', hint: 'Sequência de máquinas por onde passa uma mistura.'},
   {value: 'materiais', label: 'Matéria-prima', hint: 'Materiais aceitos no recebimento e na separação.'},
   {value: 'clientes', label: 'Clientes', hint: 'Origem do material e destino dos envios.'},
   {value: 'cores', label: 'Cores', hint: 'Cor do material no recebimento.'},
@@ -35,6 +36,8 @@ export function Cadastros() {
       />
       {lista === 'rotas' ? (
         <Rotas />
+      ) : lista === 'rotasMistura' ? (
+        <Rotas mistura />
       ) : (
         <ListaCadastro key={lista} lista={lista} />
       )}
@@ -139,19 +142,24 @@ function ListaCadastro({lista}) {
   );
 }
 
-function Rotas() {
-  const {cadastros, salvarRota, removerRota, ativos, notify} = useStore();
+// Production routes tie each material to its machines. Mixing routes have no material: whoever
+// creates a mix picks one of them for it.
+function Rotas({mistura = false}) {
+  const {cadastros, salvarRota, removerRota, ativos, notify, lotes} = useStore();
   const [editando, setEditando] = useState(null);
   const [removendo, setRemovendo] = useState(null);
-  const nova = () => setEditando({id: `rota-${Date.now()}`, nome: '', palavras: [], materiais: [], etapas: [], ativo: true, nova: true});
+  const lista = mistura ? cadastros.rotasMistura : cadastros.rotas;
+  const nova = () => setEditando({id: `rota-${Date.now()}`, nome: '', palavras: [], materiais: [], etapas: [], ativo: true, nova: true, tipo: mistura ? 'mistura' : null});
   const ligados = new Set(cadastros.rotas.flatMap(r => r.materiais));
-  const semRota = ativos('materiais').filter(m => !ligados.has(m));
+  const semRota = mistura ? [] : ativos('materiais').filter(m => !ligados.has(m));
+  const misturasNaRota = r => lotes.filter(l => l.origem?.tipo === 'mistura' && l.origem.rota === r.id).length;
   return (
     <section style={{display: 'flex', flexDirection: 'column', gap: 16}}>
       <div style={{display: 'flex', justifyContent: 'space-between', alignItems: 'flex-end', gap: 16, flexWrap: 'wrap'}}>
         <p className="page-sub" style={{fontSize: 14, maxWidth: 680, margin: 0}}>
-          Cada material fica ligado a uma rota. A logística só recebe materiais ligados a uma rota ativa, e o lote já nasce com ela.
-          Mudar uma rota vale para os próximos lotes; os lotes que já estão na fábrica mantêm a rota que receberam.
+          {mistura
+            ? 'As máquinas por onde passa uma mistura, em ordem. Ao montar uma mistura com bags prontos da produção, escolhe-se uma destas rotas. Mudar uma rota vale para as próximas misturas.'
+            : 'Cada material fica ligado a uma rota. A logística só recebe materiais ligados a uma rota ativa, e o lote já nasce com ela. Mudar uma rota vale para os próximos lotes; os lotes que já estão na fábrica mantêm a rota que receberam.'}
         </p>
         <Button variant="primary" icon="plus" label="Nova rota" onClick={nova} />
       </div>
@@ -169,10 +177,12 @@ function Rotas() {
         </div>
       )}
       <div className="rota-grid">
-        {[...cadastros.rotas, ...(editando?.nova ? [editando] : [])].map(r =>
+        {!lista.length && !editando && <div className="empty">{mistura ? 'Nenhuma rota de mistura ainda. Crie a primeira com as máquinas da mistura.' : 'Nenhuma rota ainda.'}</div>}
+        {[...lista, ...(editando?.nova ? [editando] : [])].map(r =>
           editando?.id === r.id ? (
             <RotaForm
               key={r.id}
+              mistura={mistura}
               rota={editando}
               processos={ativos('processos')}
               onCancel={() => setEditando(null)}
@@ -180,7 +190,7 @@ function Rotas() {
                 const {nova: _nova, ...limpa} = rota;
                 salvarRota(limpa);
                 setEditando(null);
-                notify({status: 'Rota salva', title: title(rota.nome), detail: `${rota.materiais.length} materiais · ${rota.etapas.map(title).join(' → ')}`, icon: 'check'});
+                notify({status: 'Rota salva', title: title(rota.nome), detail: `${mistura ? '' : `${rota.materiais.length} materiais · `}${rota.etapas.map(title).join(' → ')}`, icon: 'check'});
               }}
             />
           ) : (
@@ -188,12 +198,18 @@ function Rotas() {
               <div style={{display: 'flex', justifyContent: 'space-between', gap: 12, alignItems: 'flex-start'}}>
                 <div style={{minWidth: 0}}>
                   <div style={{fontWeight: 600, fontSize: 17}}>{title(r.nome)}</div>
-                  <div className="rota-words">
-                    {r.materiais.map(m => (
-                      <span key={m} className="tag">{title(m)}</span>
-                    ))}
-                    {!r.materiais.length && <span className="rota-sem">Nenhum material ligado</span>}
-                  </div>
+                  {mistura ? (
+                    <div className="rota-words">
+                      <span className="rota-info">{misturasNaRota(r) ? `${misturasNaRota(r)} ${misturasNaRota(r) === 1 ? 'mistura' : 'misturas'} nesta rota` : 'Rota de mistura'}</span>
+                    </div>
+                  ) : (
+                    <div className="rota-words">
+                      {r.materiais.map(m => (
+                        <span key={m} className="tag">{title(m)}</span>
+                      ))}
+                      {!r.materiais.length && <span className="rota-sem">Nenhum material ligado</span>}
+                    </div>
+                  )}
                 </div>
                 <label className="toggle small" title={r.ativo ? 'Ativa' : 'Inativa'}>
                   <input type="checkbox" checked={r.ativo} onChange={() => salvarRota({...r, ativo: !r.ativo})} />
@@ -220,6 +236,7 @@ function Rotas() {
                 <div className="rota-remover">
                   <p>
                     Remover a rota {title(r.nome)}?{' '}
+                    {mistura && 'As misturas que já estão na fábrica não mudam. '}
                     {r.materiais.length > 0 && `${r.materiais.length} ${r.materiais.length === 1 ? 'material fica' : 'materiais ficam'} sem rota e a logística não poderá recebê-los. `}
                     Os lotes que já estão na fábrica não mudam.
                   </p>
@@ -312,17 +329,17 @@ function LigarMateriais({rota, selecionados, onChange}) {
   );
 }
 
-function RotaForm({rota, processos, onSave, onCancel}) {
+function RotaForm({rota, processos, onSave, onCancel, mistura = false}) {
   const [r, setR] = useState(rota);
-  const valida = r.nome.trim() && r.etapas.length && r.materiais.length;
-  const falta = [!r.nome.trim() && 'nome', !r.etapas.length && 'máquinas', !r.materiais.length && 'pelo menos um material'].filter(Boolean);
+  const valida = r.nome.trim() && r.etapas.length && (mistura || r.materiais.length);
+  const falta = [!r.nome.trim() && 'nome', !r.etapas.length && 'máquinas', !mistura && !r.materiais.length && 'pelo menos um material'].filter(Boolean);
   return (
     <motion.div layout className="rota-card editing" initial={{opacity: 0, y: 6}} animate={{opacity: 1, y: 0}}>
       <label className="field">
         <span>Nome da rota</span>
-        <input className="input" value={r.nome} onChange={e => setR({...r, nome: e.target.value})} placeholder="Ex.: PS branco" autoFocus />
+        <input className="input" value={r.nome} onChange={e => setR({...r, nome: e.target.value})} placeholder={mistura ? 'Ex.: Mistura PP' : 'Ex.: PS branco'} autoFocus />
       </label>
-      <LigarMateriais rota={r} selecionados={r.materiais} onChange={materiais => setR({...r, materiais})} />
+      {!mistura && <LigarMateriais rota={r} selecionados={r.materiais} onChange={materiais => setR({...r, materiais})} />}
       <div className="field">
         <span>Máquinas, em ordem</span>
         <RotaEditor etapas={r.etapas} onChange={etapas => setR({...r, etapas})} processos={processos} />
@@ -340,10 +357,22 @@ export function RotasPagina() {
   return (
     <main className="page">
       <div>
-        <h1 className="page-title">Rotas</h1>
+        <h1 className="page-title">Rotas produção</h1>
         <p className="page-sub">A sequência de máquinas de cada material e o que a logística pode receber.</p>
       </div>
       <Rotas />
+    </main>
+  );
+}
+
+export function RotasMisturaPagina() {
+  return (
+    <main className="page">
+      <div>
+        <h1 className="page-title">Rotas mistura</h1>
+        <p className="page-sub">As máquinas por onde passa uma mistura feita com bags prontos da produção.</p>
+      </div>
+      <Rotas mistura />
     </main>
   );
 }

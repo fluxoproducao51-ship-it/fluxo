@@ -9,6 +9,7 @@ import {date, divergencia, hours, kg, materialDe, nomeVolume, pct, title} from '
 import {horasLiquidas, obtidoDe, pausado, perdasDe, quebraDe} from '../state/balance.js';
 import {arvoreDeLotes, construirMapa, filhosNoMapa, noEntrada, noEstoque, ondeEsta, posicaoDoLote} from '../state/mapa.js';
 import {etapasTravadas} from '../state/rotas.js';
+import {areaDoLote} from '../state/mistura.js';
 import {pode} from '../state/perfis.js';
 import {Button} from '../ui/Button.jsx';
 import {Icon} from '../ui/Icon.jsx';
@@ -319,23 +320,25 @@ function LinhaDoLote({no, nivel, foco, onEscolher, expandidos, onAlternar}) {
   );
 }
 
-function ListaDeLotes({foco, onEscolher, expandidos, onAlternar}) {
+function ListaDeLotes({foco, onEscolher, expandidos, onAlternar, area}) {
   const {fila, lotes, balances} = useStore();
   const [busca, setBusca] = useState('');
   const q = busca.trim().toUpperCase();
-  const arvore = useMemo(() => arvoreDeLotes({lotes, balances, fila}), [lotes, balances, fila]);
-  // A search looks at every lot, children and finished ones included.
+  const daArea = useMemo(() => lotes.filter(l => areaDoLote(l) === area), [lotes, area]);
+  const arvore = useMemo(() => arvoreDeLotes({lotes: daArea, balances, fila}), [daArea, balances, fila]);
+  // A search looks at every lot of this area, children and finished ones included.
   const encontrados = q
-    ? lotes.filter(l => l.lote.toUpperCase().includes(q) || l.cliente?.includes(q) || materialDe(l).includes(q)).slice(0, 30)
+    ? daArea.filter(l => l.lote.toUpperCase().includes(q) || l.cliente?.includes(q) || materialDe(l).includes(q)).slice(0, 30)
     : null;
   return (
     <aside className="mapa-lotes">
+      <p className="mapa-area">{area === 'mistura' ? 'Mapa do lote mistura' : 'Mapa do lote produção'}</p>
       <div className="search" style={{maxWidth: 'none', flex: 'none'}}>
         <Icon name="search" size={16} />
         <input value={busca} onChange={e => setBusca(e.target.value)} placeholder="Buscar lote" aria-label="Buscar lote" />
       </div>
       <p className="label" style={{margin: 0}}>
-        {encontrados ? `${encontrados.length} encontrados` : `${arvore.length} lotes pai ativos`}
+        {encontrados ? `${encontrados.length} encontrados` : area === 'mistura' ? `${arvore.length} ${arvore.length === 1 ? 'mistura ativa' : 'misturas ativas'}` : `${arvore.length} lotes pai ativos`}
       </p>
       <div className="mapa-lista">
         {encontrados
@@ -345,7 +348,7 @@ function ListaDeLotes({foco, onEscolher, expandidos, onAlternar}) {
           : arvore.map(no => (
               <LinhaDoLote key={no.lote.lote} no={no} nivel={0} foco={foco} onEscolher={onEscolher} expandidos={expandidos} onAlternar={onAlternar} />
             ))}
-        {!encontrados && !arvore.length && <div className="empty">Nenhum lote ativo.</div>}
+        {!encontrados && !arvore.length && <div className="empty">{area === 'mistura' ? 'Nenhuma mistura ativa.' : 'Nenhum lote ativo.'}</div>}
       </div>
     </aside>
   );
@@ -565,10 +568,10 @@ function DadosDoLote({lote, b, onFechar}) {
       ? [
           [
             'Bags agora',
-            ['maquina', 'fila', 'estoque', 'juntado']
+            ['maquina', 'fila', 'estoque', 'enviado', 'misturado', 'juntado']
               .map(st => [st, b.bags.filter(x => x.status === st).length])
               .filter(([, q]) => q)
-              .map(([st, q]) => `${q} ${{maquina: 'em máquina', fila: 'na fila', estoque: 'em estoque', juntado: q === 1 ? 'juntado aos outros' : 'juntados aos outros'}[st]}`)
+              .map(([st, q]) => `${q} ${{maquina: 'em máquina', fila: 'na fila', estoque: 'em estoque', enviado: q === 1 ? 'enviado' : 'enviados', misturado: 'na mistura', juntado: q === 1 ? 'juntado aos outros' : 'juntados aos outros'}[st]}`)
               .join(' · ') || '—'
           ]
         ]
@@ -932,12 +935,15 @@ function Canvas({foco, onFoco, expandidos, onAlternar}) {
   );
 }
 
-export function Mapa({initial}) {
+export function Mapa({initial, parte}) {
   const {fila, lotes, loteDe} = useStore();
+  // Production lots and mixing lots each have their own map page.
+  const area = parte === 'mapamistura' ? 'mistura' : 'producao';
   const primeiro = useMemo(() => {
     const ordem = ['PARADO', 'EM PROCESSO', 'AGUARDANDO INICIO', 'A PRONTA ENTREGA'];
-    const ativos = fila.filter(o => !o.legado && o.lote && loteDe(o.lote)?.origem?.tipo !== 'separacao');
-    return [...ativos].sort((a, b) => ordem.indexOf(a.status) - ordem.indexOf(b.status))[0]?.lote ?? lotes[lotes.length - 1]?.lote;
+    const ativos = fila.filter(o => !o.legado && o.lote && loteDe(o.lote)?.origem?.tipo !== 'separacao' && areaDoLote(loteDe(o.lote)) === area);
+    const daArea = lotes.filter(l => areaDoLote(l) === area);
+    return [...ativos].sort((a, b) => ordem.indexOf(a.status) - ordem.indexOf(b.status))[0]?.lote ?? daArea[daArea.length - 1]?.lote;
   }, []);
   const [foco, setFoco] = useState(initial?.lote && loteDe(initial.lote) ? initial.lote : primeiro);
   // Parent lots stay closed until someone opens them.
@@ -958,8 +964,8 @@ export function Mapa({initial}) {
   if (!foco || !loteDe(foco))
     return (
       <main className="page">
-        <h1 className="page-title">Mapa do lote</h1>
-        <div className="painel-empty panel">Nenhum lote registrado. Comece por um recebimento.</div>
+        <h1 className="page-title">{area === 'mistura' ? 'Mapa do lote mistura' : 'Mapa do lote produção'}</h1>
+        <div className="painel-empty panel">{area === 'mistura' ? 'Nenhuma mistura ainda. Monte uma em Misturas.' : 'Nenhum lote registrado. Comece por um recebimento.'}</div>
       </main>
     );
   return (
@@ -969,6 +975,7 @@ export function Mapa({initial}) {
         onEscolher={id => trocar.current(id, document.querySelector('.mapa-salvar') != null)}
         expandidos={expandidos}
         onAlternar={alternar}
+        area={area}
       />
       <ReactFlowProvider>
         <Canvas foco={foco} onFoco={(id, pendente) => trocar.current(id, pendente)} expandidos={expandidos} onAlternar={alternar} />
