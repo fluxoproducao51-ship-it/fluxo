@@ -35,6 +35,7 @@ export const PERFIS = {
 
 export const dadosDoPerfil = perfil => PERFIS[perfil.tipo] ?? PERFIS.gerente;
 export const pode = (perfil, acao) => dadosDoPerfil(perfil).acoes.includes(acao);
-export const veAPagina = (perfil, pagina) => dadosDoPerfil(perfil).paginas.includes(pagina);
+// The admin area belongs to the admin alone, whatever their role.
+export const veAPagina = (perfil, pagina) => (pagina === 'admin' ? Boolean(perfil.admin) : dadosDoPerfil(perfil).paginas.includes(pagina));
 // Shop-floor roles work on a tablet: same layout as everyone, with larger controls.
 export const noChaoDeFabrica = perfil => Boolean(dadosDoPerfil(perfil).chao);

@@ -77,7 +77,8 @@ export function Usuarios() {
   const carregar = async () => {
     const {data, error} = await supabase.from('perfis').select('id, nome, email, papel, criado_em').order('criado_em');
     if (error) return setErro(mensagemDeErro(error));
-    setLista(data);
+    // The admin is hidden from everyone (the database already hides them from other managers).
+    setLista(perfil.admin ? data.filter(u => u.id !== perfil.id) : data);
   };
   useEffect(() => {
     carregar();

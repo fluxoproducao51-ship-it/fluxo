@@ -23,6 +23,7 @@ import {Acesso} from './ui/Acesso.jsx';
 import {Usuarios} from './pages/Usuarios.jsx';
 import {CrmEmpresas, CrmFunil, CrmHistorico, CrmIndicadores} from './pages/Crm.jsx';
 import {CrmCalendario} from './pages/CrmCalendario.jsx';
+import {Admin} from './pages/Admin.jsx';
 
 const SCREENS = {
   painel: Painel,
@@ -33,6 +34,7 @@ const SCREENS = {
   crmhistorico: CrmHistorico,
   crmindicadores: CrmIndicadores,
   pcp: Pcp,
+  admin: Admin,
   rotas: RotasPagina,
   rotasmistura: RotasMisturaPagina,
   maquinas: Maquinas,

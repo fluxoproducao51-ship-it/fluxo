@@ -55,6 +55,10 @@ const GROUPS = [
       {id: 'cadastros', label: 'Cadastros', icon: 'bag'},
       {id: 'usuarios', label: 'Usuários', icon: 'user'},
     ]
+  },
+  {
+    title: 'Admin',
+    items: [{id: 'admin', label: 'Admin', icon: 'lock'}]
   }
 ];
 

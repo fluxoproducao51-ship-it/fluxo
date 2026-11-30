@@ -140,7 +140,9 @@ export function Acesso({children}) {
       const {data: perfil, error} = await supabase.from('perfis').select('id, nome, email, papel').eq('id', usuarioId).maybeSingle();
       if (error) throw error;
       if (!perfil?.papel) return setCarga({estado: 'sem-papel'});
-      setCarga({estado: 'pronto', perfil: {id: perfil.id, tipo: perfil.papel, nome: perfil.nome, email: perfil.email}, dados: await carregarTudo(perfil.papel)});
+      // Admin is decided in the database only; if that check fails the person just isn't admin.
+      const {data: admin} = await supabase.rpc('sou_admin').then(r => r, () => ({data: false}));
+      setCarga({estado: 'pronto', perfil: {id: perfil.id, tipo: perfil.papel, nome: perfil.nome, email: perfil.email, admin: admin === true}, dados: await carregarTudo(perfil.papel)});
     } catch (falha) {
       setCarga({estado: 'erro', mensagem: mensagemDeErro(falha)});
     }

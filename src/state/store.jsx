@@ -262,6 +262,11 @@ export function StoreProvider({children, perfil, inicial}) {
       .catch(erro => {
         // The screen already moved on: show what happened and go back to what really got saved.
         setToast({status: 'Não foi salvo', title: 'A alteração foi desfeita', detail: mensagemDeErro(erro), icon: 'alert', key: Date.now()});
+        // The admin sees every failed save; recording it must never get in the way of the screen.
+        supabase
+          .from('erros_app')
+          .insert({nome: perfil.nome, mensagem: mensagemDeErro(erro), detalhe: [erro?.code, erro?.message, erro?.details].filter(Boolean).join(' · ').slice(0, 1000), tela: location.hash.replace('#/', '') || null})
+          .then(() => {}, () => {});
         return recarregar();
       })
       .catch(() => {})
