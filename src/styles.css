@@ -1882,3 +1882,4 @@ button.lote-chip:hover { background: var(--accent); color: var(--accent-fg); }
 .lote-volume.bag-cacamba { border-color: #fed7aa; }
 .hist-bag-origem { margin: 8px 0 0; padding: 8px 10px; background: #e8f0fb; color: #0b3d7a; font-size: 13px; }
 @media (max-width: 640px) { .ensaque-linha { grid-template-columns: 52px minmax(0, 1fr) 110px 28px; } .ensaque-total { grid-template-columns: 1fr 1fr; } }
+.excluir-fica { display: block; margin-top: 8px; color: var(--muted); font-size: 13px; }

@@ -51,8 +51,9 @@ export function lotesEfetivos(lotes, {ensaques = [], transferencias = [], aponta
   for (const t of [...transferencias].sort((a, b) => a.id.localeCompare(b.id))) {
     const de = mapa.get(t.deLote);
     const para = mapa.get(t.paraLote);
-    if (!de || !para) continue;
-    mapa.set(t.deLote, {...de, bagsTransferidos: {...de.bagsTransferidos, [t.deBag]: t}});
+    if (!para) continue;
+    // The lot a bag came from may have been deleted since: the bag stays where it went.
+    if (de) mapa.set(t.deLote, {...de, bagsTransferidos: {...de.bagsTransferidos, [t.deBag]: t}});
     const n = para.bags.length;
     const recebido = para.pesoEntrada ?? para.bags.reduce((s, b) => s + b, 0);
     mapa.set(t.paraLote, {

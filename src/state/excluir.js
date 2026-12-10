@@ -1,6 +1,6 @@
 // Deleting a lot takes along everything that only exists because of it: the lots split out of it,
 // mixes that used it (and the lot each mix made), its postings, open processes, shipments and orders.
-export function oQueSaiComLote(id, {lotes, misturas, apontamentos, abertos, envios, ordens, devolucoes = []}) {
+export function oQueSaiComLote(id, {lotes, misturas, apontamentos, abertos, envios, ordens, devolucoes = [], transferencias = []}) {
   const saem = new Set([id]);
   const misturasFora = new Set();
   for (let mudou = true; mudou; ) {
@@ -23,8 +23,11 @@ export function oQueSaiComLote(id, {lotes, misturas, apontamentos, abertos, envi
     }
   }
   const doLote = r => saem.has(r.lote);
+  // Bags these lots received go back to the lot they came from; bags they handed on stay where they went.
   return {
     lotes: saem,
+    voltam: transferencias.filter(t => saem.has(t.paraLote) && !saem.has(t.deLote)),
+    ficam: transferencias.filter(t => saem.has(t.deLote) && !saem.has(t.paraLote)),
     misturas: misturasFora,
     apontamentos: apontamentos.filter(doLote).length,
     abertos: abertos.filter(doLote).length,
@@ -55,6 +58,7 @@ export function semLote(state, id) {
     ordens: state.ordens.filter(fica),
     devolucoes: (state.devolucoes ?? []).filter(fica),
     ensaques: (state.ensaques ?? []).filter(fica),
+    transferencias: (state.transferencias ?? []).filter(t => !fora.lotes.has(t.paraLote)),
     // The database clears the link on CRM activities by itself; keep the screen in step.
     crm: {...state.crm, atividades: state.crm.atividades.map(a => (a.lote && fora.lotes.has(a.lote) ? {...a, lote: null} : a))}
   };

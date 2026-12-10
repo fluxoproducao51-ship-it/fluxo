@@ -2,7 +2,7 @@
 
 export const STATUS = {
   'AGUARDANDO INICIO': {label: 'Aguardando início', short: 'Aguardando', color: 'var(--wait)'},
-  'AGUARDANDO ENSAQUE': {label: 'Caçamba aguardando ensacar', short: 'Ensacar', color: 'var(--ready)'},
+  'AGUARDANDO ENSAQUE': {label: 'Aguardando ensacar', short: 'Ensacar', color: 'var(--ready)'},
   'EM PROCESSO': {label: 'Em processo', short: 'Em processo', color: 'var(--run)', pulse: true},
   PARADO: {label: 'Parado', short: 'Parado', color: 'var(--stop)'},
   'A PRONTA ENTREGA': {label: 'Pronto para entrega', short: 'Pronto', color: 'var(--ready)'},

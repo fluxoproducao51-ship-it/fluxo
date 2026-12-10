@@ -402,8 +402,9 @@ alter table public.envios add constraint envios_lote_fkey FOREIGN KEY (lote) REF
 alter table public.misturas add constraint misturas_lote_fkey FOREIGN KEY (lote) REFERENCES public.lotes(lote) ON UPDATE CASCADE;
 alter table public.perfis add constraint perfis_id_fkey FOREIGN KEY (id) REFERENCES auth.users(id) ON DELETE CASCADE;
 alter table public.processos_abertos add constraint processos_abertos_lote_fkey FOREIGN KEY (lote) REFERENCES public.lotes(lote) ON UPDATE CASCADE;
-alter table public.transferencias add constraint transferencias_de_lote_fkey FOREIGN KEY (de_lote) REFERENCES public.lotes(lote) ON UPDATE CASCADE;
-alter table public.transferencias add constraint transferencias_para_lote_fkey FOREIGN KEY (para_lote) REFERENCES public.lotes(lote) ON UPDATE CASCADE;
+-- O lote de origem de um bag movido pode ser apagado (a transferência fica, o bag continua onde foi);
+-- apagar o lote que recebeu o bag apaga a transferência, e o bag volta para a origem.
+alter table public.transferencias add constraint transferencias_para_lote_fkey FOREIGN KEY (para_lote) REFERENCES public.lotes(lote) ON UPDATE CASCADE ON DELETE CASCADE;
 alter table privado.admins add constraint admins_user_id_fkey FOREIGN KEY (user_id) REFERENCES auth.users(id) ON DELETE CASCADE;
 
 /* ---------- Índices ---------- */
