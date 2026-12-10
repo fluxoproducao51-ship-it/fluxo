@@ -6,12 +6,16 @@ import {pode} from '../state/perfis.js';
 import {Button} from './Button.jsx';
 import {Icon} from './Icon.jsx';
 import {situacaoDoBag} from './HistoricoDoBag.jsx';
+import {EnsacarCacamba} from './Ensacar.jsx';
+import {MoverBags} from './MoverBags.jsx';
+import {podeReceberBags} from '../state/movimentos.js';
 
 // The weighed bags of a received lot, each with its weight; whole bags can go back to the customer
 // while the lot hasn't started its first step, and a return made by mistake can be undone.
 export function BagsDoLote({lote}) {
   const {balancoDe, devolucoes, openDialog, desfazerDevolucao, notify, perfil} = useStore();
   const [desfazendo, setDesfazendo] = useState(null);
+  const [janela, setJanela] = useState(null);
   const b = balancoDe(lote.lote);
   if (!lote.bags.length || !b) return null;
   const nome = nomeVolume(lote.embalagem);
@@ -37,6 +41,39 @@ export function BagsDoLote({lote}) {
           </span>
         )}
       </div>
+      {(lote.aguardandoEnsaque || lote.ensaque || lote.bagsOrigem || lote.bagsTransferidos || (pode(perfil, 'moverBag') && podeReceberBags(lote, b))) && (
+        <div className="bags-movimentos">
+          {lote.aguardandoEnsaque && (
+            <span className="bags-mov-aviso">
+              <Icon name="alert" size={13} /> Caçamba aguardando ensacar: não entra em máquina até ser separada em bags.
+            </span>
+          )}
+          {lote.ensaque && (
+            <span>
+              Ensacado em {date(lote.ensaque.data)} por {title(lote.ensaque.responsavel)}: {kg(lote.ensaque.pesoOriginal)} de caçamba viraram {lote.ensaque.bags.length} {lote.ensaque.bags.length === 1 ? 'bag' : 'bags'} (
+              {kg(lote.ensaque.bags.reduce((s, x) => s + x, 0))})
+            </span>
+          )}
+          {lote.bagsOrigem && (
+            <span>
+              Recebeu {Object.keys(lote.bagsOrigem).length} {Object.keys(lote.bagsOrigem).length === 1 ? 'bag' : 'bags'} de outro lote:{' '}
+              {[...new Set(Object.values(lote.bagsOrigem).map(t => t.deLote))].join(', ')}
+            </span>
+          )}
+          {lote.bagsTransferidos && (
+            <span>
+              Passou {Object.keys(lote.bagsTransferidos).length} {Object.keys(lote.bagsTransferidos).length === 1 ? 'bag' : 'bags'} para:{' '}
+              {[...new Set(Object.values(lote.bagsTransferidos).map(t => t.paraLote))].join(', ')}
+            </span>
+          )}
+          <span className="bags-mov-acoes">
+            {lote.aguardandoEnsaque && pode(perfil, 'ensacar') && <Button size="sm" variant="primary" icon="bag" label="Ensacar" onClick={() => setJanela('ensacar')} />}
+            {pode(perfil, 'moverBag') && podeReceberBags(lote, b) && <Button size="sm" icon="refresh" label="Trazer bag de outro lote" onClick={() => setJanela('mover')} />}
+          </span>
+        </div>
+      )}
+      {janela === 'ensacar' && <EnsacarCacamba lote={lote.lote} onClose={() => setJanela(null)} />}
+      {janela === 'mover' && <MoverBags destino={lote.lote} onClose={() => setJanela(null)} />}
       {devolvidos.size > 0 && (
         <div className="bags-devolvidos-resumo">
           {devolvidos.size} {nomes(devolvidos.size)} {devolvidos.size === 1 ? 'devolvido' : 'devolvidos'} · <b>{kg(pesoDevolvido)}</b>
@@ -61,6 +98,11 @@ export function BagsDoLote({lote}) {
               </button>
               <b>{kg(estado && estado.status !== 'devolvido' ? estado.peso : peso)}</b>
               {estado && !d && <small className="bag-situacao">{situacaoDoBag(estado)}</small>}
+              {lote.bagsOrigem?.[i] && (
+                <small className="bag-origem">
+                  Veio do lote {lote.bagsOrigem[i].deLote}, bag {lote.bagsOrigem[i].deBag + 1}
+                </small>
+              )}
               <small className={`bag-material ${misturado ? 'destaque' : ''}`}>{title(materialDoBag(lote, i)) || '—'}</small>
               {d ? (
                 <>

@@ -54,6 +54,7 @@ export function semLote(state, id) {
     envios: state.envios.filter(fica),
     ordens: state.ordens.filter(fica),
     devolucoes: (state.devolucoes ?? []).filter(fica),
+    ensaques: (state.ensaques ?? []).filter(fica),
     // The database clears the link on CRM activities by itself; keep the screen in step.
     crm: {...state.crm, atividades: state.crm.atividades.map(a => (a.lote && fora.lotes.has(a.lote) ? {...a, lote: null} : a))}
   };

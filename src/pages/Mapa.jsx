@@ -305,8 +305,14 @@ function LinhaDoLote({no, nivel, foco, onEscolher, expandidos, onAlternar}) {
             {status === 'HISTORICO' ? <span className="maq-livre">Sem saldo</span> : <Status value={status} short />}
           </span>
           <small>
-            {pos.etapa ? `Etapa ${pos.etapa} de ${pos.total} · ` : ''}
-            {pos.texto}
+            {status === 'AGUARDANDO ENSAQUE' ? (
+              `${kg(balances.get(l.lote)?.cacamba ?? 0)} em caçamba · aguardando ensacar`
+            ) : (
+              <>
+                {pos.etapa ? `Etapa ${pos.etapa} de ${pos.total} · ` : ''}
+                {pos.texto}
+              </>
+            )}
           </small>
           <Trilho pos={pos} />
           {no.filhos.length > 0 && <small className="arv-filhos">{no.filhos.length} {no.filhos.length === 1 ? 'lote filho' : 'lotes filhos'}</small>}
@@ -360,6 +366,7 @@ function Resumo({lote, b, abertos}) {
     e.maquina > 0 && `${kg(e.maquina)} ${e.estado === 'parado' ? 'parados em' : 'processando em'} ${title(e.setor)}`,
     e.fila > 0 && `${kg(e.fila)} aguardando em ${title(e.setor)}`
   ]).filter(Boolean);
+  if (b.cacamba) partes.push(`${kg(b.cacamba)} em caçamba aguardando ensacar`);
   if (onde.pendenteSemRota) partes.push(`${kg(onde.pendenteSemRota)} sem rota definida`);
   if (onde.estoque) partes.push(`${kg(onde.estoque)} em estoque`);
   if (onde.enviado) partes.push(`${kg(onde.enviado)} já enviados`);

@@ -14,6 +14,8 @@ export function situacaoDoBag(bag) {
   if (!bag) return '';
   if (bag.status === 'maquina') return `Na ${title(bag.setor)} desde ${quando(bag.entradaMaquina)}`;
   if (bag.status === 'fila') return bag.setor ? `Aguardando ${title(bag.setor)}` : 'Aguardando rota do PCP';
+  if (bag.status === 'cacamba') return 'Em caçamba · aguardando ensacar';
+  if (bag.status === 'transferido') return `Foi para o lote ${bag.transferencia?.paraLote ?? ''}`.trim();
   if (bag.status === 'estoque') return 'Em estoque';
   if (bag.status === 'enviado') return `Enviado${bag.envio?.cliente ? ` para ${title(bag.envio.cliente)}` : ''}${bag.envio?.data ? ` em ${date(bag.envio.data)}` : ''}`;
   if (bag.status === 'misturado') return `Foi para a mistura ${bag.mistura?.lote ?? ''}`.trim();
@@ -58,6 +60,17 @@ export function HistoricoDoBag({lote: id, i}) {
         <b>{situacaoDoBag(bag)}</b>
         <span>Peso atual {kg(bag.peso)}</span>
       </div>
+      {bag.origem && (
+        <p className="hist-bag-origem">
+          Este bag veio do <b>lote {bag.origem.deLote}, bag {bag.origem.deBag + 1}</b>, em {bag.origem.data?.split('-').reverse().join('/')} por {title(bag.origem.responsavel)}
+          {bag.origem.processo ? ', direto para a máquina que estava rodando' : ''}.
+        </p>
+      )}
+      {lote.ensaque && !bag.origem && (
+        <p className="hist-bag-origem">
+          Saiu da caçamba deste lote, ensacada em {lote.ensaque.data?.split('-').reverse().join('/')} por {title(lote.ensaque.responsavel)}.
+        </p>
+      )}
 
       {etapas.length > 0 && (
         <div className="rota-strip hist-bag-rota">

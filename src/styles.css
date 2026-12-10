@@ -1841,3 +1841,44 @@ button.lote-chip:hover { background: var(--accent); color: var(--accent-fg); }
   .adm-pessoa-detalhe, .adm-conexao { grid-template-columns: 1fr; }
   .adm-kpis-4 { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 }
+
+/* Caçamba waiting to be bagged, and bags moved between lots */
+.cacambas { display: grid; gap: 10px; padding: 14px 16px; background: #fff7ed; border: 1px solid #fed7aa; border-left: 4px solid #b45309; }
+.cacambas-topo { display: flex; justify-content: space-between; align-items: baseline; gap: 10px; flex-wrap: wrap; }
+.cacambas-topo h3 { margin: 0; font-size: 15px; display: inline-flex; align-items: center; gap: 8px; color: #92400e; }
+.cacambas-topo small { color: #92400e; font-size: 12.5px; }
+.cacambas-lista { display: grid; gap: 6px; }
+.cacamba { display: flex; justify-content: space-between; align-items: center; gap: 12px; padding: 10px 12px; background: var(--surface); border: 1px solid #fed7aa; }
+.cacamba > div { display: grid; gap: 2px; min-width: 0; }
+.cacamba span { font-size: 13px; color: var(--muted); }
+.ensaque-linhas { display: grid; gap: 6px; margin-top: 12px; max-height: 340px; overflow: auto; padding: 2px; }
+.ensaque-linha { display: grid; grid-template-columns: 64px minmax(0, 1fr) 160px 32px; gap: 8px; align-items: center; }
+.ensaque-tirar { display: inline-grid; place-items: center; width: 32px; height: 32px; border-radius: 4px; color: var(--muted); }
+.ensaque-tirar:hover:not(:disabled) { background: var(--surface-2); color: var(--stop); }
+.ensaque-tirar:disabled { opacity: 0.3; cursor: default; }
+.ensaque-n { font-size: 13px; font-weight: 600; color: var(--muted); }
+.ensaque-peso { position: relative; }
+.ensaque-peso .input { padding-right: 36px; text-align: right; font-family: var(--mono); }
+.ensaque-peso .scale-unit { position: absolute; right: 10px; top: 50%; transform: translateY(-50%); font-size: 12px; color: var(--subtle); }
+.ensaque-total { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; margin-top: 12px; }
+.ensaque-total div { display: grid; gap: 2px; padding: 8px 10px; background: var(--surface-2); }
+.ensaque-total span { font-size: 12px; color: var(--muted); }
+.ensaque-total b { font-family: var(--mono); font-size: 16px; }
+.ensaque-total .alerta b { color: #b45309; }
+.mover-faixa { display: flex; justify-content: space-between; align-items: center; gap: 12px; flex-wrap: wrap; padding: 12px 16px; background: var(--surface); border: 1px solid var(--line); }
+.mover-faixa > div { display: grid; gap: 2px; }
+.mover-faixa span { font-size: 13px; color: var(--muted); }
+.mover-busca { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; margin-top: 14px; }
+.mover-busca small { font-size: 12px; color: var(--subtle); }
+.mover-fontes { margin-top: 10px; max-height: 380px; overflow: auto; padding: 2px; }
+.iniciar-mover { display: flex; justify-content: flex-end; margin-bottom: 4px; }
+.iniciar-mover .trail-link { display: inline-flex; align-items: center; gap: 6px; }
+.adicionar-outro { display: flex; justify-content: space-between; align-items: center; gap: 10px; flex-wrap: wrap; margin-top: 12px; padding: 10px 12px; background: var(--surface-2); font-size: 13px; color: var(--muted); }
+.bags-movimentos { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 16px; margin: 8px 0; padding: 8px 12px; background: var(--surface-2); font-size: 13px; color: var(--muted); }
+.bags-mov-aviso { color: #b45309; font-weight: 600; display: inline-flex; align-items: center; gap: 6px; }
+.bags-mov-acoes { display: inline-flex; gap: 6px; margin-left: auto; }
+.bag-origem { color: #0b62c4; font-size: 11.5px; }
+.lote-volume.bag-transferido { opacity: 0.6; }
+.lote-volume.bag-cacamba { border-color: #fed7aa; }
+.hist-bag-origem { margin: 8px 0 0; padding: 8px 10px; background: #e8f0fb; color: #0b3d7a; font-size: 13px; }
+@media (max-width: 640px) { .ensaque-linha { grid-template-columns: 52px minmax(0, 1fr) 110px 28px; } .ensaque-total { grid-template-columns: 1fr 1fr; } }

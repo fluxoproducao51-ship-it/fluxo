@@ -1,4 +1,4 @@
--- Estrutura completa do banco do Fluxo (Supabase), lida do banco em 30/11/2026.
+-- Estrutura completa do banco do Fluxo (Supabase), lida do banco em 30/11/2026 e atualizada em 10/12/2026.
 --
 -- Serve para recriar o banco do zero num projeto novo do Supabase: rode este arquivo inteiro no
 -- SQL Editor de um projeto vazio. Ele não tem dados nem senhas. Depois:
@@ -173,6 +173,21 @@ create table if not exists public.envios (
   bags jsonb
 );
 
+create table if not exists public.ensaques (
+  id text not null,
+  lote text not null,
+  data date default CURRENT_DATE not null,
+  bags integer[] not null,
+  materiais text[] not null,
+  rota text[],
+  rotas jsonb,
+  peso_original numeric,
+  responsavel text,
+  obs text,
+  criado_por uuid default auth.uid(),
+  criado_em timestamp with time zone default now() not null
+);
+
 create table if not exists public.erros_app (
   id bigint generated always as identity not null,
   quando timestamp with time zone default now() not null,
@@ -292,6 +307,21 @@ create table if not exists public.rotas (
   tipo text
 );
 
+create table if not exists public.transferencias (
+  id text not null,
+  de_lote text not null,
+  de_bag integer not null,
+  para_lote text not null,
+  peso numeric not null,
+  material text,
+  rota text[],
+  processo text,
+  data date default CURRENT_DATE not null,
+  responsavel text,
+  criado_por uuid default auth.uid(),
+  criado_em timestamp with time zone default now() not null
+);
+
 create table if not exists public.tipos_perda (
   nome text not null,
   ativo boolean default true not null,
@@ -331,6 +361,9 @@ alter table public.devolucoes add constraint devolucoes_pkey PRIMARY KEY (id);
 alter table public.devolucoes add constraint devolucoes_lote_bag_key UNIQUE (lote, bag);
 alter table public.envios add constraint envios_peso_check CHECK ((peso > (0)::numeric));
 alter table public.envios add constraint envios_pkey PRIMARY KEY (id);
+alter table public.ensaques add constraint ensaques_bags_check CHECK (((cardinality(bags) > 0) AND (cardinality(bags) = cardinality(materiais))));
+alter table public.ensaques add constraint ensaques_pkey PRIMARY KEY (id);
+alter table public.ensaques add constraint ensaques_lote_key UNIQUE (lote);
 alter table public.erros_app add constraint erros_app_pkey PRIMARY KEY (id);
 alter table public.lotes add constraint lotes_pkey PRIMARY KEY (lote);
 alter table public.maquinas add constraint maquinas_capacidade_check CHECK (((capacidade IS NULL) OR (capacidade > 0)));
@@ -346,6 +379,11 @@ alter table public.processos_abertos add constraint processos_abertos_usado_chec
 alter table public.processos_abertos add constraint processos_abertos_pkey PRIMARY KEY (id);
 alter table public.rotas add constraint rotas_pkey PRIMARY KEY (id);
 alter table public.tipos_perda add constraint tipos_perda_pkey PRIMARY KEY (nome);
+alter table public.transferencias add constraint transferencias_de_bag_check CHECK ((de_bag >= 0));
+alter table public.transferencias add constraint transferencias_peso_check CHECK ((peso > (0)::numeric));
+alter table public.transferencias add constraint transferencias_lotes_check CHECK ((de_lote <> para_lote));
+alter table public.transferencias add constraint transferencias_pkey PRIMARY KEY (id);
+alter table public.transferencias add constraint transferencias_de_bag_key UNIQUE (de_lote, de_bag);
 alter table privado.admins add constraint admins_pkey PRIMARY KEY (user_id);
 
 -- Ligações entre tabelas
@@ -359,10 +397,13 @@ alter table public.crm_negocios add constraint crm_negocios_contato_id_fkey FORE
 alter table public.crm_negocios add constraint crm_negocios_empresa_id_fkey FOREIGN KEY (empresa_id) REFERENCES public.crm_empresas(id) ON DELETE CASCADE;
 alter table public.crm_negocios add constraint crm_negocios_etapa_id_fkey FOREIGN KEY (etapa_id) REFERENCES public.crm_etapas(id);
 alter table public.devolucoes add constraint devolucoes_lote_fkey FOREIGN KEY (lote) REFERENCES public.lotes(lote) ON UPDATE CASCADE;
+alter table public.ensaques add constraint ensaques_lote_fkey FOREIGN KEY (lote) REFERENCES public.lotes(lote) ON UPDATE CASCADE ON DELETE CASCADE;
 alter table public.envios add constraint envios_lote_fkey FOREIGN KEY (lote) REFERENCES public.lotes(lote) ON UPDATE CASCADE;
 alter table public.misturas add constraint misturas_lote_fkey FOREIGN KEY (lote) REFERENCES public.lotes(lote) ON UPDATE CASCADE;
 alter table public.perfis add constraint perfis_id_fkey FOREIGN KEY (id) REFERENCES auth.users(id) ON DELETE CASCADE;
 alter table public.processos_abertos add constraint processos_abertos_lote_fkey FOREIGN KEY (lote) REFERENCES public.lotes(lote) ON UPDATE CASCADE;
+alter table public.transferencias add constraint transferencias_de_lote_fkey FOREIGN KEY (de_lote) REFERENCES public.lotes(lote) ON UPDATE CASCADE;
+alter table public.transferencias add constraint transferencias_para_lote_fkey FOREIGN KEY (para_lote) REFERENCES public.lotes(lote) ON UPDATE CASCADE;
 alter table privado.admins add constraint admins_user_id_fkey FOREIGN KEY (user_id) REFERENCES auth.users(id) ON DELETE CASCADE;
 
 /* ---------- Índices ---------- */
@@ -382,6 +423,7 @@ CREATE INDEX devolucoes_lote_idx ON public.devolucoes USING btree (lote);
 CREATE INDEX envios_lote ON public.envios USING btree (lote);
 CREATE INDEX misturas_lote ON public.misturas USING btree (lote);
 CREATE INDEX processos_abertos_lote ON public.processos_abertos USING btree (lote);
+CREATE INDEX transferencias_para ON public.transferencias USING btree (para_lote);
 
 /* ---------- Funções ---------- */
 
@@ -590,6 +632,7 @@ alter table public.crm_etapas enable row level security;
 alter table public.crm_negocios enable row level security;
 alter table public.devolucoes enable row level security;
 alter table public.envios enable row level security;
+alter table public.ensaques enable row level security;
 alter table public.erros_app enable row level security;
 alter table public.lotes enable row level security;
 alter table public.maquinas enable row level security;
@@ -602,6 +645,7 @@ alter table public.perfis enable row level security;
 alter table public.processos_abertos enable row level security;
 alter table public.rotas enable row level security;
 alter table public.tipos_perda enable row level security;
+alter table public.transferencias enable row level security;
 alter table privado.admins enable row level security;
 
 create policy apontamentos_alterar on public.apontamentos as permissive for update to authenticated
@@ -665,6 +709,15 @@ create policy envios_incluir on public.envios as permissive for insert to authen
 create policy envios_ler on public.envios as permissive for select to authenticated
   using ((( SELECT privado.meu_papel() AS meu_papel) = ANY (ARRAY['gerente'::text, 'pcp'::text, 'producao'::text])));
 create policy envios_remover on public.envios as permissive for delete to authenticated
+  using ((( SELECT privado.meu_papel() AS meu_papel) = ANY (ARRAY['gerente'::text, 'pcp'::text])));
+create policy ensaques_alterar on public.ensaques as permissive for update to authenticated
+  using ((( SELECT privado.meu_papel() AS meu_papel) = 'gerente'::text))
+  with check ((( SELECT privado.meu_papel() AS meu_papel) = 'gerente'::text));
+create policy ensaques_incluir on public.ensaques as permissive for insert to authenticated
+  with check ((( SELECT privado.meu_papel() AS meu_papel) = ANY (ARRAY['gerente'::text, 'pcp'::text, 'logistica'::text, 'producao'::text])));
+create policy ensaques_ler on public.ensaques as permissive for select to authenticated
+  using ((( SELECT privado.meu_papel() AS meu_papel) IS NOT NULL));
+create policy ensaques_remover on public.ensaques as permissive for delete to authenticated
   using ((( SELECT privado.meu_papel() AS meu_papel) = ANY (ARRAY['gerente'::text, 'pcp'::text])));
 create policy erros_incluir on public.erros_app as permissive for insert to authenticated
   with check ((usuario = ( SELECT auth.uid() AS uid)));
@@ -767,6 +820,15 @@ create policy tipos_perda_ler on public.tipos_perda as permissive for select to 
   using ((( SELECT privado.meu_papel() AS meu_papel) IS NOT NULL));
 create policy tipos_perda_remover on public.tipos_perda as permissive for delete to authenticated
   using ((( SELECT privado.meu_papel() AS meu_papel) = 'gerente'::text));
+create policy transferencias_alterar on public.transferencias as permissive for update to authenticated
+  using ((( SELECT privado.meu_papel() AS meu_papel) = 'gerente'::text))
+  with check ((( SELECT privado.meu_papel() AS meu_papel) = 'gerente'::text));
+create policy transferencias_incluir on public.transferencias as permissive for insert to authenticated
+  with check ((( SELECT privado.meu_papel() AS meu_papel) = ANY (ARRAY['gerente'::text, 'pcp'::text, 'logistica'::text, 'producao'::text])));
+create policy transferencias_ler on public.transferencias as permissive for select to authenticated
+  using ((( SELECT privado.meu_papel() AS meu_papel) IS NOT NULL));
+create policy transferencias_remover on public.transferencias as permissive for delete to authenticated
+  using ((( SELECT privado.meu_papel() AS meu_papel) = ANY (ARRAY['gerente'::text, 'pcp'::text])));
 
 /* ---------- Gatilhos ---------- */
 
@@ -783,6 +845,7 @@ CREATE TRIGGER auditar AFTER INSERT OR DELETE OR UPDATE ON public.crm_empresas F
 CREATE TRIGGER auditar AFTER INSERT OR DELETE OR UPDATE ON public.crm_etapas FOR EACH ROW EXECUTE FUNCTION privado.registrar();
 CREATE TRIGGER auditar AFTER INSERT OR DELETE OR UPDATE ON public.crm_negocios FOR EACH ROW EXECUTE FUNCTION privado.registrar();
 CREATE TRIGGER auditar AFTER INSERT OR DELETE OR UPDATE ON public.devolucoes FOR EACH ROW EXECUTE FUNCTION privado.registrar();
+CREATE TRIGGER auditar AFTER INSERT OR DELETE OR UPDATE ON public.ensaques FOR EACH ROW EXECUTE FUNCTION privado.registrar();
 CREATE TRIGGER auditar AFTER INSERT OR DELETE OR UPDATE ON public.envios FOR EACH ROW EXECUTE FUNCTION privado.registrar();
 CREATE TRIGGER auditar AFTER INSERT OR DELETE OR UPDATE ON public.lotes FOR EACH ROW EXECUTE FUNCTION privado.registrar();
 CREATE TRIGGER auditar AFTER INSERT OR DELETE OR UPDATE ON public.maquinas FOR EACH ROW EXECUTE FUNCTION privado.registrar();
@@ -794,6 +857,7 @@ CREATE TRIGGER auditar AFTER INSERT OR DELETE OR UPDATE ON public.ordens FOR EAC
 CREATE TRIGGER auditar AFTER INSERT OR DELETE OR UPDATE ON public.perfis FOR EACH ROW EXECUTE FUNCTION privado.registrar();
 CREATE TRIGGER auditar AFTER INSERT OR DELETE OR UPDATE ON public.processos_abertos FOR EACH ROW EXECUTE FUNCTION privado.registrar();
 CREATE TRIGGER auditar AFTER INSERT OR DELETE OR UPDATE ON public.rotas FOR EACH ROW EXECUTE FUNCTION privado.registrar();
+CREATE TRIGGER auditar AFTER INSERT OR DELETE OR UPDATE ON public.transferencias FOR EACH ROW EXECUTE FUNCTION privado.registrar();
 CREATE TRIGGER auditar AFTER INSERT OR DELETE OR UPDATE ON public.tipos_perda FOR EACH ROW EXECUTE FUNCTION privado.registrar();
 
 /* ---------- Permissões das tabelas ---------- */
@@ -811,6 +875,7 @@ grant delete, insert, references, select, trigger, truncate, update on public.cr
 grant delete, insert, references, select, trigger, truncate, update on public.crm_etapas to authenticated;
 grant delete, insert, references, select, trigger, truncate, update on public.crm_negocios to authenticated;
 grant delete, insert, references, select, trigger, truncate, update on public.devolucoes to authenticated;
+grant delete, insert, references, select, trigger, truncate, update on public.ensaques to authenticated;
 grant delete, insert, references, select, trigger, truncate, update on public.envios to authenticated;
 grant delete, insert, references, select, trigger, truncate, update on public.erros_app to authenticated;
 grant delete, insert, references, select, trigger, truncate, update on public.lotes to authenticated;
@@ -823,6 +888,7 @@ grant delete, insert, references, select, trigger, truncate, update on public.or
 grant delete, insert, references, select, trigger, truncate, update on public.perfis to authenticated;
 grant delete, insert, references, select, trigger, truncate, update on public.processos_abertos to authenticated;
 grant delete, insert, references, select, trigger, truncate, update on public.rotas to authenticated;
+grant delete, insert, references, select, trigger, truncate, update on public.transferencias to authenticated;
 grant delete, insert, references, select, trigger, truncate, update on public.tipos_perda to authenticated;
 
 /* ---------- Tempo real (atualização automática entre telas) ---------- */
@@ -836,6 +902,7 @@ alter publication supabase_realtime add table public.crm_empresas;
 alter publication supabase_realtime add table public.crm_etapas;
 alter publication supabase_realtime add table public.crm_negocios;
 alter publication supabase_realtime add table public.devolucoes;
+alter publication supabase_realtime add table public.ensaques;
 alter publication supabase_realtime add table public.envios;
 alter publication supabase_realtime add table public.lotes;
 alter publication supabase_realtime add table public.maquinas;
@@ -847,5 +914,6 @@ alter publication supabase_realtime add table public.ordens;
 alter publication supabase_realtime add table public.processos_abertos;
 alter publication supabase_realtime add table public.rotas;
 alter publication supabase_realtime add table public.tipos_perda;
+alter publication supabase_realtime add table public.transferencias;
 
 notify pgrst, 'reload schema';

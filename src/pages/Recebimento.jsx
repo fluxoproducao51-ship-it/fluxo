@@ -10,6 +10,9 @@ import {RotaEditor} from '../ui/RotaEditor.jsx';
 import {materiaisConfigurados, sugerirRota} from '../state/rotas.js';
 import {pode} from '../state/perfis.js';
 import {MaterialCode} from '../ui/MaterialCode.jsx';
+import {CacambasAguardando} from '../ui/Ensacar.jsx';
+import {MoverBags} from '../ui/MoverBags.jsx';
+import {CACAMBA} from '../state/movimentos.js';
 import {SectionHeader} from '../ui/SectionHeader.jsx';
 import {BagsDoLote} from '../ui/BagsDoLote.jsx';
 
@@ -124,6 +127,9 @@ export function Recebimento({onGo}) {
   const [tried, setTried] = useState(false);
   // The route follows the material until someone picks or edits one by hand.
   const [etapas, setEtapas] = useState(null);
+  const [movendo, setMovendo] = useState(false);
+  // A caçamba arrives loose: its material is told when it is bagged, and until then it waits.
+  const cacamba = form.embalagem === CACAMBA;
   const rotas = cadastros.rotas.filter(r => r.ativo);
   // Weight per material across the bags; the heaviest one picks the route until each bag has its own.
   const composicao = Object.entries(
@@ -157,13 +163,13 @@ export function Recebimento({onGo}) {
   // Bags can only be of materials the role may receive.
   const opcoesMaterial = defineRota ? materiais : configurados;
   const semPeso = bags.map((b, i) => (b ? null : i + 1)).filter(Boolean);
-  const semMaterial = pesos.map((_, i) => (mats[i] ? null : i + 1)).filter(Boolean);
+  const semMaterial = cacamba ? [] : pesos.map((_, i) => (mats[i] ? null : i + 1)).filter(Boolean);
   const pesados = bags.filter(Boolean);
   const total = pesados.reduce((s, b) => s + b, 0);
   const volume = nomeVolume(form.embalagem);
   const nf = parseKg(form.pesoNF);
   const diff = nf && total ? (total - nf) / nf : null;
-  const missing = [!form.cliente && 'cliente', !pesos.length && 'pesagens', semMaterial.length > 0 && `material ${semMaterial.length === 1 ? 'do' : 'dos'} ${nomeVolume(form.embalagem, semMaterial.length).toLowerCase()} ${semMaterial.join(', ')}`, semPeso.length > 0 && `peso ${semPeso.length === 1 ? 'do' : 'dos'} ${nomeVolume(form.embalagem, semPeso.length).toLowerCase()} ${semPeso.join(', ')}`, defineRota && !rota.length && 'rota', numeroRepetido && 'número do lote (já existe)'].filter(Boolean);
+  const missing = [!form.cliente && 'cliente', !pesos.length && 'pesagens', semMaterial.length > 0 && `material ${semMaterial.length === 1 ? 'do' : 'dos'} ${nomeVolume(form.embalagem, semMaterial.length).toLowerCase()} ${semMaterial.join(', ')}`, semPeso.length > 0 && `peso ${semPeso.length === 1 ? 'do' : 'dos'} ${nomeVolume(form.embalagem, semPeso.length).toLowerCase()} ${semPeso.join(', ')}`, defineRota && !cacamba && !rota.length && 'rota', numeroRepetido && 'número do lote (já existe)'].filter(Boolean);
 
   const focar = i => setTimeout(() => campos.current[i]?.focus(), 0);
   const mudarQuantidade = texto => {
@@ -197,9 +203,9 @@ export function Recebimento({onGo}) {
     if (missing.length) return;
     const cliente = form.cliente.trim().toUpperCase();
     const material = principal;
-    const bagsMateriais = pesos.map((p, i) => (parseKg(p) ? mats[i] : null)).filter(Boolean);
+    const bagsMateriais = pesos.map((p, i) => (parseKg(p) ? mats[i] || null : undefined)).filter(m => m !== undefined);
     // Bags of the main material follow the lot's route; the others take the route of their own material.
-    const rotasDosBags = bagsMateriais.map(m => (m === principal ? null : sugerirRota(m, rotas)?.etapas ?? null));
+    const rotasDosBags = bagsMateriais.map(m => (!m || m === principal ? null : sugerirRota(m, rotas)?.etapas ?? null));
     const lote = {
       lote: numero,
       data: today(),
@@ -225,9 +231,9 @@ export function Recebimento({onGo}) {
     };
     receive(lote);
     notify({
-      status: defineRota ? 'Lote criado · aguardando início' : 'Lote criado · enviado ao PCP',
+      status: cacamba ? 'Caçamba recebida · aguardando ensacar' : defineRota ? 'Lote criado · aguardando início' : 'Lote criado · enviado ao PCP',
       title: `Lote ${numero} · ${title(cliente)}`,
-      detail: `${pesados.length} ${nomeVolume(form.embalagem, pesados.length).toLowerCase()} · ${kg(total)} → ${rota.length ? title(rota[0]) : 'aguardando rota do PCP'}`,
+      detail: `${pesados.length} ${nomeVolume(form.embalagem, pesados.length).toLowerCase()} · ${kg(total)} → ${cacamba ? 'separar em bags antes de produzir' : rota.length ? title(rota[0]) : 'aguardando rota do PCP'}`,
       art: {seed: numero, material, tipo: form.tipo}
     });
     setForm(EMPTY);
@@ -400,12 +406,14 @@ export function Recebimento({onGo}) {
             </label>
           </div>
           <small className="volumes-ajuda">
-            Informe quantos chegaram, escolha o material de todos e lance o peso de cada um (Enter passa para o próximo). Se algum for de outro material, troque na linha dele.
+            {cacamba
+              ? 'Lance o peso de cada caçamba. O material é opcional agora: ele é escolhido bag por bag quando a caçamba for ensacada. Até lá o lote fica aguardando ensacar e não entra em máquina.'
+              : 'Informe quantos chegaram, escolha o material de todos e lance o peso de cada um (Enter passa para o próximo). Se algum for de outro material, troque na linha dele.'}
           </small>
           {!defineRota && !configurados.length && <small style={{color: 'var(--stop)'}}>Peça ao PCP para ligar os materiais às rotas.</small>}
           <ol className="volumes">
             {pesos.map((p, i) => (
-              <li key={i} className={`${tried && !parseKg(p) ? 'sem-peso' : ''} ${tried && !mats[i] ? 'sem-material' : ''}`}>
+              <li key={i} className={`${tried && !parseKg(p) ? 'sem-peso' : ''} ${tried && !cacamba && !mats[i] ? 'sem-material' : ''}`}>
                 <span className="volume-nome">
                   {volume} {i + 1}
                 </span>
@@ -482,6 +490,19 @@ export function Recebimento({onGo}) {
           </div>
         </div>
       </section>
+
+      <CacambasAguardando />
+
+      {pode(perfil, 'moverBag') && (
+        <section className="mover-faixa">
+          <div>
+            <b>Mover bags entre lotes</b>
+            <span>Antes de entrar em máquina, um bag pode passar para outro lote. Os dois lotes guardam de onde veio e para onde foi.</span>
+          </div>
+          <Button icon="refresh" label="Mover bags" onClick={() => setMovendo(true)} />
+        </section>
+      )}
+      {movendo && <MoverBags onClose={() => setMovendo(false)} />}
 
       {pode(perfil, 'devolver') && <DevolucaoDeBags lotes={lotes} />}
 

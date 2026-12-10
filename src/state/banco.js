@@ -40,6 +40,18 @@ const TABELAS = [
     ]
   },
   {tabela: 'processos_abertos', chave: 'id', de: s => s.abertos, colunas: ['id', 'lote', 'etapa', 'setor', 'usado', 'operador', 'inicio', 'pausas', 'bags']},
+  {
+    tabela: 'ensaques',
+    chave: 'id',
+    de: s => s.ensaques,
+    colunas: ['id', 'lote', 'data', 'bags', 'materiais', 'rota', 'rotas', 'peso_original', 'responsavel', 'obs']
+  },
+  {
+    tabela: 'transferencias',
+    chave: 'id',
+    de: s => s.transferencias,
+    colunas: ['id', 'de_lote', 'de_bag', 'para_lote', 'peso', 'material', 'rota', 'processo', 'data', 'responsavel']
+  },
   {tabela: 'envios', chave: 'id', de: s => s.envios, colunas: ['id', 'lote', 'data', 'cliente', 'nf', 'responsavel', 'peso', 'bags']},
   {tabela: 'devolucoes', chave: 'id', de: s => s.devolucoes, colunas: ['id', 'lote', 'bag', 'peso', 'motivo', 'nf', 'data', 'responsavel', 'obs']},
   {tabela: 'crm_etapas', chave: 'id', de: s => s.crm.etapas, colunas: ['id', 'nome', 'ordem', 'probabilidade', 'ativo'], crm: true},
@@ -74,6 +86,7 @@ const TABELAS = [
 ];
 
 const POR_PAGINA = 1000;
+const OPCIONAIS = new Set(['ensaques', 'transferencias']);
 
 async function lerTabela(tabela) {
   const linhas = [];
@@ -88,7 +101,8 @@ async function lerTabela(tabela) {
 // Each role reads what its policies allow; a table it can't see just comes back empty.
 export async function carregarTudo(tipo) {
   const uteis = [...new Set(TABELAS.filter(t => !t.crm || tipo === 'gerente').map(t => t.tabela))];
-  const lidas = await Promise.all(uteis.map(lerTabela));
+  // Tables added later are read only once the database has them; until then they come back empty.
+  const lidas = await Promise.all(uteis.map(t => (OPCIONAIS.has(t) ? lerTabela(t).catch(() => []) : lerTabela(t))));
   const de = nome => lidas[uteis.indexOf(nome)] ?? [];
   // Operators are the users with the production role. Only a manager posts on someone else's behalf.
   let operadores = [];
@@ -115,6 +129,8 @@ export async function carregarTudo(tipo) {
     apontamentos: de('apontamentos'),
     abertos: de('processos_abertos'),
     envios: de('envios'),
+    ensaques: de('ensaques').map(e => ({...e, pesoOriginal: e.pesoOriginal == null ? null : Number(e.pesoOriginal)})),
+    transferencias: de('transferencias').map(t => ({...t, peso: Number(t.peso)})),
     devolucoes: de('devolucoes').map(d => ({...d, peso: Number(d.peso)})),
     crm: {
       etapas: de('crm_etapas').sort((a, b) => a.ordem - b.ordem),

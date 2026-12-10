@@ -45,7 +45,7 @@ export function tempoNaMaquina(entrada, saida, pausas = [], agora = Date.now()) 
 
 // Where every bag of every bag-model lot is right now, with its history.
 // status: fila (waiting for `setor`), maquina (inside `setor`), estoque, enviado, misturado, separado, juntado,
-// devolvido.
+// devolvido, cacamba (received loose, waiting to be bagged), transferido (moved to another lot).
 export function estadoDosBags({lotes, apontamentos, abertos, devolucoes = [], envios = [], misturas = []}) {
   const legados = lotesLegados({apontamentos, abertos});
   const passagens = new Map();
@@ -79,8 +79,11 @@ export function estadoDosBags({lotes, apontamentos, abertos, devolucoes = [], en
       const peso = ultimo ? ultimo.pesoSaida ?? 0 : bag.pesoInicial;
       // A received lot with no route yet is waiting for the PCP, not finished.
       const semRota = !bag.rota.length && l.inicial !== 'estoque' && !hist.length;
+      const transferencia = l.bagsTransferidos?.[bag.i] ?? null;
       let status;
-      if (devolucao && !hist.length && !dentro) status = 'devolvido';
+      if (transferencia && !hist.length && !dentro) status = 'transferido';
+      else if (devolucao && !hist.length && !dentro) status = 'devolvido';
+      else if (l.aguardandoEnsaque && !hist.length && !dentro) status = 'cacamba';
       else if (ultimo?.destino === 'separado') status = 'separado';
       // Came out of the machine empty: its material went into the other bags of that process.
       else if (ultimo?.destino === 'juntado') status = 'juntado';
@@ -99,7 +102,9 @@ export function estadoDosBags({lotes, apontamentos, abertos, devolucoes = [], en
         operadorEntrada: dentro?.operador ?? null,
         devolucao: devolucao ?? null,
         envio: status === 'enviado' ? enviados.get(bag.id) : null,
-        mistura: status === 'misturado' ? misturados.get(bag.id) : null
+        mistura: status === 'misturado' ? misturados.get(bag.id) : null,
+        transferencia,
+        origem: l.bagsOrigem?.[bag.i] ?? null
       });
     }
   }

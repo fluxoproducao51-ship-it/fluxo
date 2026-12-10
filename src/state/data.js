@@ -2,6 +2,7 @@
 
 export const STATUS = {
   'AGUARDANDO INICIO': {label: 'Aguardando início', short: 'Aguardando', color: 'var(--wait)'},
+  'AGUARDANDO ENSAQUE': {label: 'Caçamba aguardando ensacar', short: 'Ensacar', color: 'var(--ready)'},
   'EM PROCESSO': {label: 'Em processo', short: 'Em processo', color: 'var(--run)', pulse: true},
   PARADO: {label: 'Parado', short: 'Parado', color: 'var(--stop)'},
   'A PRONTA ENTREGA': {label: 'Pronto para entrega', short: 'Pronto', color: 'var(--ready)'},
@@ -13,7 +14,7 @@ export const STATUS = {
   HISTORICO: {label: 'Sem status', short: 'Sem status', color: 'var(--subtle)'}
 };
 
-export const BOARD = ['AGUARDANDO INICIO', 'EM PROCESSO', 'PARADO', 'A PRONTA ENTREGA'];
+export const BOARD = ['AGUARDANDO ENSAQUE', 'AGUARDANDO INICIO', 'EM PROCESSO', 'PARADO', 'A PRONTA ENTREGA'];
 
 // The eleven production steps of the flowchart, in line order.
 export const ETAPAS = [

@@ -92,7 +92,8 @@ function categoriaDe(r, loteDe) {
   const v = r.depois ?? r.antes ?? {};
   // A lot is born at receiving; changing it later (its route, mostly) is production planning.
   if (r.tabela === 'lotes') return v.origem?.tipo === 'mistura' ? 'mistura' : v.origem?.tipo === 'separacao' || r.acao === 'UPDATE' ? 'producao' : 'recebimento';
-  if (r.tabela === 'devolucoes') return 'recebimento';
+  if (r.tabela === 'devolucoes' || r.tabela === 'ensaques') return 'recebimento';
+  if (r.tabela === 'transferencias') return 'producao';
   if (['apontamentos', 'processos_abertos', 'ordens'].includes(r.tabela)) {
     const lote = v.lote ?? v.bags?.[0]?.lote;
     return ehMistura(loteDe(lote)) ? 'mistura' : 'producao';
@@ -156,6 +157,14 @@ function descrever(r) {
     case 'devolucoes':
       if (apagou) return `Desfez a devolução do bag ${(v.bag ?? 0) + 1} do lote ${v.lote}`;
       return `Devolveu o bag ${(v.bag ?? 0) + 1} do lote ${v.lote} ao cliente · ${kg(v.peso)}${v.motivo ? ` · ${title(v.motivo)}` : ''}`;
+    case 'ensaques': {
+      const pesos = v.bags ?? [];
+      if (apagou) return `Desfez o ensaque da caçamba do lote ${v.lote}`;
+      return `Ensacou a caçamba do lote ${v.lote}: ${kg(v.peso_original)} viraram ${pesos.length} ${pesos.length === 1 ? 'bag' : 'bags'} (${kg(pesos.reduce((s, x) => s + x, 0))})`;
+    }
+    case 'transferencias':
+      if (apagou) return `Desfez a passagem do bag ${(v.de_bag ?? 0) + 1} do lote ${v.de_lote} para o lote ${v.para_lote}`;
+      return `Passou o bag ${(v.de_bag ?? 0) + 1} do lote ${v.de_lote} (${kg(v.peso)}) para o lote ${v.para_lote}${v.processo ? ', direto para a máquina rodando' : ''}`;
     case 'ordens':
       return `${novo ? 'Criou' : apagou ? 'Apagou' : 'Alterou'} a ordem ${v.id}${v.lote ? ` do lote ${v.lote}` : ''}`;
     case 'rotas': {
@@ -195,7 +204,7 @@ function descrever(r) {
 
 const loteDoRegistro = r => {
   const v = r.depois ?? r.antes ?? {};
-  return v.lote ?? v.bags?.[0]?.lote ?? null;
+  return v.lote ?? v.para_lote ?? (typeof v.bags?.[0] === 'object' ? v.bags[0].lote : null) ?? null;
 };
 
 const mostrar = valor => {
@@ -692,7 +701,7 @@ function Pessoas({acessos, pessoas, logs, carregando, onPessoa, onMudou}) {
 
 const TABELAS_BACKUP = [
   'materiais', 'clientes', 'cores', 'tipos_perda', 'motivos_devolucao', 'operadores', 'maquinas', 'rotas',
-  'lotes', 'ordens', 'misturas', 'apontamentos', 'processos_abertos', 'envios', 'devolucoes', 'perfis',
+  'lotes', 'ordens', 'misturas', 'apontamentos', 'processos_abertos', 'envios', 'devolucoes', 'ensaques', 'transferencias', 'perfis',
   'crm_etapas', 'crm_empresas', 'crm_contatos', 'crm_negocios', 'crm_atividades', 'erros_app'
 ];
 const CHAVE_BACKUP = 'fluxo-ultimo-backup';

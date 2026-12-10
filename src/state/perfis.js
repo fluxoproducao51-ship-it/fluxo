@@ -6,14 +6,14 @@ export const PERFIS = {
     resumo: 'Vê tudo',
     inicio: 'painel',
     paginas: ['painel', 'estoquegeral', 'pcp', 'mapa', 'mapamistura', 'lotes', 'relatorios', 'historicomaquinas', 'historicobags', 'recebimento', 'producao', 'apontar', 'andamento', 'misturas', 'estoque', 'maquinas', 'cadastros', 'usuarios', 'crm', 'crmempresas', 'crmatividades', 'crmhistorico', 'crmindicadores'],
-    acoes: ['editarRota', 'apontar', 'enviar', 'excluirLote', 'devolver', 'verMapa', 'verFicha']
+    acoes: ['editarRota', 'apontar', 'enviar', 'excluirLote', 'devolver', 'verMapa', 'verFicha', 'ensacar', 'moverBag']
   },
   pcp: {
     cargo: 'Planejamento e controle',
     resumo: 'Central do PCP, mapa, estoque, rotas e máquinas',
     inicio: 'pcp',
     paginas: ['pcp', 'estoquegeral', 'mapa', 'mapamistura', 'lotes', 'relatorios', 'historicomaquinas', 'historicobags', 'producao', 'misturas', 'estoque', 'rotas', 'rotasmistura', 'materiais', 'maquinas'],
-    acoes: ['editarRota', 'enviar', 'excluirLote', 'devolver', 'verMapa', 'verFicha']
+    acoes: ['editarRota', 'enviar', 'excluirLote', 'devolver', 'verMapa', 'verFicha', 'moverBag']
   },
   logistica: {
     cargo: 'Operador logístico',
@@ -21,7 +21,7 @@ export const PERFIS = {
     inicio: 'recebimento',
     chao: true,
     paginas: ['recebimento'],
-    acoes: ['devolver']
+    acoes: ['devolver', 'ensacar', 'moverBag']
   },
   producao: {
     cargo: 'Operador de produção',
@@ -29,7 +29,7 @@ export const PERFIS = {
     inicio: 'andamento',
     chao: true,
     paginas: ['apontar', 'andamento', 'lancamentos'],
-    acoes: ['apontar']
+    acoes: ['apontar', 'ensacar', 'moverBag']
   }
 };
 

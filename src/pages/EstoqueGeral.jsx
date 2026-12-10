@@ -37,6 +37,7 @@ function linhasDoEstoque({lotes, balances}) {
     if (b.porBag) {
       for (const x of b.bags) {
         if (x.status === 'fila') add(l, 'fila', x.material, x.setor, x.peso, l.data);
+        else if (x.status === 'cacamba') add(l, 'fila', x.material ?? 'Caçamba', 'AGUARDANDO ENSACAR', x.peso, l.data);
         else if (x.status === 'maquina') add(l, 'maquina', x.material, x.setor, x.peso, x.entradaMaquina?.slice(0, 10));
       }
       // Finished weight already discounts what was shipped or mixed: split it by the finished bags' material.
@@ -245,6 +246,8 @@ function ResumoDoLote({lote, onFechar, onEscolher}) {
     ['Separado em lotes filhos', separado],
     ['Misturado', b.misturado],
     ['Devolvido', b.devolvido],
+    ['Em caçamba', b.cacamba],
+    ['Passou para outro lote', b.transferido],
     ['Perda', b.quebra]
   ].filter(([rotulo, valor]) => valor > 0 || ['Entrou', 'Para processar', 'Em máquina', 'Pronto'].includes(rotulo));
   const materiais = [...new Set([...(lote.materiais ?? []), ...(lote.bagsMateriais ?? []).filter(Boolean)])];

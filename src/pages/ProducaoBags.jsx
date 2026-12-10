@@ -5,6 +5,9 @@ import {hours, kg, materialDe, nomeVolume, pct, slug, title} from '../state/data
 import {horasLiquidas} from '../state/balance.js';
 import {rotaDoBag, tempoNaMaquina} from '../state/bags.js';
 import {areaDoLote} from '../state/mistura.js';
+import {pode} from '../state/perfis.js';
+import {CacambasAguardando} from '../ui/Ensacar.jsx';
+import {MoverBags} from '../ui/MoverBags.jsx';
 import {Button} from '../ui/Button.jsx';
 import {parseKg} from '../ui/Dialog.jsx';
 import {Icon} from '../ui/Icon.jsx';
@@ -163,6 +166,7 @@ export function IniciarBags({maquina, setMaquina, inicial, onIniciado}) {
   const [erro, setErro] = useState(null);
   const [adicionarEm, setAdicionarEm] = useState(null);
   const [legado, setLegado] = useState(null);
+  const [movendo, setMovendo] = useState(false);
 
   // Machines worth showing: something waits there, something runs there, or it is this tablet's machine.
   const maquinas = useMemo(() => {
@@ -234,6 +238,15 @@ export function IniciarBags({maquina, setMaquina, inicial, onIniciado}) {
 
   return (
     <section className="iniciar">
+      {area === 'producao' && <CacambasAguardando />}
+      {area === 'producao' && pode(perfil, 'moverBag') && (
+        <div className="iniciar-mover">
+          <button type="button" className="trail-link" onClick={() => setMovendo(true)}>
+            <Icon name="refresh" size={13} /> Mover bag de um lote para outro
+          </button>
+        </div>
+      )}
+      {movendo && <MoverBags onClose={() => setMovendo(false)} />}
       <div className="iniciar-maquinas">
         {maquinas.map(m => (
           <button key={m.nome} type="button" className={`iniciar-maquina ${maquina === m.nome ? 'on' : ''}`} onClick={() => escolherMaquina(m.nome)}>
@@ -415,7 +428,7 @@ function IniciarPorPeso({item, setor, onClose, onIniciado}) {
 /* ---------- Bags inside a running process ---------- */
 
 export function BagsDoProcesso({proc, podeMexer}) {
-  const {retirarBag, notify} = useStore();
+  const {retirarBag, notify, loteDe} = useStore();
   const [retirando, setRetirando] = useState(null);
   const [finalizando, setFinalizando] = useState(null);
   const t = useAgora();
@@ -438,6 +451,11 @@ export function BagsDoProcesso({proc, podeMexer}) {
               <small>
                 entrou {localTime(e.entrada)} · {title(e.operador)} · {hours(tempoNaMaquina(e.entrada, null, proc.pausas, t))}
               </small>
+              {loteDe(e.lote)?.bagsOrigem?.[e.i] && (
+                <small className="bag-origem">
+                  Veio do lote {loteDe(e.lote).bagsOrigem[e.i].deLote}, bag {loteDe(e.lote).bagsOrigem[e.i].deBag + 1}
+                </small>
+              )}
               {podeMexer && (
                 <Button size="sm" variant="primary" icon="check" className="proc-bag-fim" label="Finalizar este bag" onClick={() => setFinalizando(e)} />
               )}
@@ -770,7 +788,8 @@ function useAgora(ms = 30000) {
 
 // More bags going into a machine that is already running.
 export function AdicionarBags({proc, onClose}) {
-  const {adicionarBags, notify, perfil} = useStore();
+  const {adicionarBags, notify, perfil, naArea} = useStore();
+  const [deOutroLote, setDeOutroLote] = useState(false);
   const naFila = useBagsNaFila();
   const material = proc.bags[0]?.material ?? null;
   const disponiveis = (naFila.get(proc.setor) ?? []).filter(x => x.material === material);
@@ -783,6 +802,7 @@ export function AdicionarBags({proc, onClose}) {
     document.addEventListener('keydown', key);
     return () => document.removeEventListener('keydown', key);
   }, []);
+  if (deOutroLote) return <MoverBags proc={proc} onClose={onClose} />;
   const confirmar = () => {
     if (!escolhidos.length) return setErro('Marque os bags que estão entrando.');
     if (!operador.trim()) return setErro('Informe o operador.');
@@ -808,6 +828,12 @@ export function AdicionarBags({proc, onClose}) {
           <EscolherBags bags={disponiveis} marcados={marcados} onMarcar={marcar} material={material} />
         ) : (
           <div className="empty">Nenhum outro bag de {title(material)} aguardando {title(proc.setor)}.</div>
+        )}
+        {pode(perfil, 'moverBag') && naArea(proc.lote) && proc.bags && (
+          <div className="adicionar-outro">
+            <span>O bag é de outro lote e não está na fila desta máquina?</span>
+            <Button size="sm" icon="refresh" label="Trazer bag de outro lote" onClick={() => setDeOutroLote(true)} />
+          </div>
         )}
         <div style={{marginTop: 14}}>
           <OperadorCampo valor={operador} onChange={setOperador} />

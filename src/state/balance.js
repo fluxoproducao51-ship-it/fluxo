@@ -60,6 +60,8 @@ export function computeBalances({lotes, apontamentos, misturas, envios, ordens, 
     const toStock = l.inicial === 'estoque';
     const steps = (rota.length ? rota : [null]).map(setor => ({setor, pend: 0, bags: []}));
     let est = toStock ? entrada : 0;
+    let cacamba = 0;
+    let transferido = 0;
     if (bags) {
       est = 0;
       for (const x of bags) {
@@ -69,6 +71,8 @@ export function computeBalances({lotes, apontamentos, misturas, envios, ordens, 
           step.pend += x.peso;
           step.bags.push(x);
         } else if (x.status === 'estoque') est += x.peso;
+        else if (x.status === 'cacamba') cacamba += x.peso;
+        else if (x.status === 'transferido') transferido += x.peso;
       }
     } else if (!toStock) steps[0].pend = entrada;
     map.set(l.lote, {
@@ -81,6 +85,9 @@ export function computeBalances({lotes, apontamentos, misturas, envios, ordens, 
       rota,
       steps,
       est,
+      // Received loose and not bagged yet; and bags handed to other lots before any machine.
+      cacamba,
+      transferido,
       maquina: 0,
       processo: null,
       usado: 0,
@@ -208,6 +215,7 @@ export function computeBalances({lotes, apontamentos, misturas, envios, ordens, 
 export function statusFrom(lote, b, ordem) {
   if (b?.entrada > 0 && b.devolvido >= b.entrada) return 'DEVOLVIDO';
   if (b?.processo) return pausado(b.processo) ? 'PARADO' : 'EM PROCESSO';
+  if (b?.cacamba > 0) return 'AGUARDANDO ENSAQUE';
   if (b?.rota.length && b.pend > 0) return 'AGUARDANDO INICIO';
   if (b?.est > 0 && !b.pend) return 'A PRONTA ENTREGA';
   if (lote.status === 'ENTREGUE' || (b?.enviado > 0 && !b.pend && !b.est)) return 'ENTREGUE';
@@ -228,12 +236,14 @@ export function filaDe({lotes, ordens}, balances) {
   const comLote = new Set();
   for (const l of lotes) {
     const b = balances.get(l.lote);
-    if (!b?.aberto || b.pend + b.maquina + b.est <= 0) continue;
+    if (!b?.aberto || b.pend + b.maquina + b.est + b.cacamba <= 0) continue;
     const ordem = ordens.find(o => o.lote === l.lote);
     comLote.add(l.lote);
     const status = statusFrom(l, b, ordem);
     if (status === 'ENTREGUE' || status === 'HISTORICO' || status === 'DEVOLVIDO') continue;
-    const setor = b.processo
+    const setor = b.cacamba > 0
+      ? 'ENSACAR'
+      : b.processo
       ? b.processo.setor
       : b.proxima >= 0
         ? b.rota[b.proxima]
@@ -249,7 +259,7 @@ export function filaDe({lotes, ordens}, balances) {
       status,
       setor,
       galpao: l.galpao ?? ordem?.galpao ?? null,
-      quantidade: status === 'A PRONTA ENTREGA' ? b.est : b.pend + b.maquina,
+      quantidade: status === 'A PRONTA ENTREGA' ? b.est : status === 'AGUARDANDO ENSAQUE' ? b.cacamba : b.pend + b.maquina,
       operador: b.processo?.operador
     });
   }
@@ -267,7 +277,7 @@ export function podeDevolverBag(lote, b, peso, i) {
   if (lote.origem || b == null) return false;
   if (b.porBag) {
     const bag = b.bags.find(x => x.i === i);
-    return Boolean(bag && bag.status === 'fila' && !bag.hist.length);
+    return Boolean(bag && (bag.status === 'fila' || bag.status === 'cacamba') && !bag.hist.length);
   }
   return b.steps[0].pend >= peso;
 }

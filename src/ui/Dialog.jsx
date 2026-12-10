@@ -218,6 +218,26 @@ function ExcluirLote({lote: id}) {
     fora.devolucoes && plural(fora.devolucoes, 'devolução de big bag', 'devoluções de big bag')
   ].filter(Boolean);
   const est = balancoDe(id)?.est ?? 0;
+  // Bags moved between lots tie both lots together: deleting one would lose where a bag came from.
+  const trocas = store.transferencias.filter(t => fora.lotes.has(t.deLote) || fora.lotes.has(t.paraLote));
+  if (trocas.length) {
+    const outrosLotes = [...new Set(trocas.flatMap(t => [t.deLote, t.paraLote]).filter(l => !fora.lotes.has(l)))];
+    return (
+      <>
+        <p className="label" style={{margin: 0}}>Excluir lote</p>
+        <div style={{fontSize: 24, fontWeight: 600}}>Lote {id}</div>
+        <div className="excluir-aviso">
+          <b>Não dá para excluir este lote.</b>
+          <span>
+            Ele trocou {trocas.length} {trocas.length === 1 ? 'bag' : 'bags'} com {outrosLotes.length ? `o${outrosLotes.length > 1 ? 's' : ''} lote${outrosLotes.length > 1 ? 's' : ''} ${outrosLotes.join(', ')}` : 'outro lote'}. Excluir apagaria de onde esses bags vieram.
+          </span>
+        </div>
+        <div style={{marginTop: 22}}>
+          <Button variant="secondary" label="Fechar" onClick={closeDialog} />
+        </div>
+      </>
+    );
+  }
   const confirmar = () => {
     excluirLote(id);
     notify({status: 'Lote excluído', title: `Lote ${id}`, detail: outros.length ? `e ${plural(outros.length, 'lote derivado', 'lotes derivados')}` : title(lote.cliente), icon: 'trash'});

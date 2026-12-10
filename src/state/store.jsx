@@ -4,6 +4,7 @@ import {aoMudar, carregarTudo, diferencas, gravar, mensagemDeErro, supabase} fro
 import {semLote} from './excluir.js';
 import {concluirPasso} from './crm.js';
 import {areaDoLote, areaDoProcesso} from './mistura.js';
+import {lotesEfetivos} from './movimentos.js';
 
 const MAQUINA_KEY = 'fluxo:maquina';
 // The shop floor works either production or mixing; each tablet remembers which.
@@ -186,6 +187,22 @@ function reducer(state, action) {
       return {...state, devolucoes: [...state.devolucoes, ...action.devolucoes]};
     case 'desfazerDevolucao':
       return {...state, devolucoes: state.devolucoes.filter(d => d.id !== action.id)};
+    case 'ensacar':
+      // The caçamba becomes bags; the lot keeps its number and now follows the bags' routes.
+      return {
+        ...state,
+        ensaques: [...state.ensaques, action.ensaque],
+        cadastros: remember(state.cadastros, {materiais: action.ensaque.materiais})
+      };
+    case 'transferir': {
+      // Bags that change lot; with a running machine they go straight into its process.
+      const st = {...state, transferencias: [...state.transferencias, ...action.transferencias]};
+      if (!action.processo) return st;
+      return mapAberto(st, action.processo, p => {
+        const bags = [...(p.bags ?? []), ...action.entradas];
+        return {...p, bags, usado: bags.reduce((s, e) => s + e.peso, 0)};
+      });
+    }
     case 'excluirLote':
       return semLote(state, action.lote);
     case 'removerRota':
@@ -292,12 +309,17 @@ export function StoreProvider({children, perfil, inicial}) {
   }, [recarregar]);
 
   const notify = useCallback(next => setToast({...next, key: Date.now()}), []);
-  const balances = useMemo(() => computeBalances(state), [state]);
-  const fila = useMemo(() => filaDe(state, balances), [state, balances]);
+  // The lots as the plant works them: caçambas bagged or still locked, bags moved between lots.
+  const efetivos = useMemo(
+    () => lotesEfetivos(state.lotes, {ensaques: state.ensaques, transferencias: state.transferencias, apontamentos: state.apontamentos, abertos: state.abertos}),
+    [state.lotes, state.ensaques, state.transferencias, state.apontamentos, state.abertos]
+  );
+  const balances = useMemo(() => computeBalances({...state, lotes: efetivos}), [state, efetivos]);
+  const fila = useMemo(() => filaDe({...state, lotes: efetivos}, balances), [state, efetivos, balances]);
 
   const value = useMemo(() => {
     const ordemDe = lote => state.ordens.find(o => o.lote === lote);
-    const loteDe = id => state.lotes.find(l => l.lote === id);
+    const loteDe = id => efetivos.find(l => l.lote === id);
     const balancoDe = id => balances.get(id);
     const statusDe = lote => statusFrom(lote, balances.get(lote.lote), ordemDe(lote.lote));
     const ativos = lista => state.cadastros[lista].filter(i => i.ativo).map(i => i.nome);
@@ -306,6 +328,7 @@ export function StoreProvider({children, perfil, inicial}) {
     const abertosArea = state.abertos.filter(p => areaDoProcesso(p, loteDe) === state.area);
     return {
       ...state,
+      lotes: efetivos,
       naArea,
       abertosArea,
       balances,
@@ -363,13 +386,15 @@ export function StoreProvider({children, perfil, inicial}) {
         }
         dispatch({type: 'area', area});
       },
+      ensacar: ensaque => dispatch({type: 'ensacar', ensaque}),
+      transferir: (transferencias, processo = null, entradas = []) => dispatch({type: 'transferir', transferencias, processo, entradas}),
       crmSalvar: (colecao, item) => dispatch({type: 'crmSalvar', colecao, item}),
       crmPasso: (negocioId, extra) => dispatch({type: 'crmPasso', negocioId, extra}),
       crmRemover: (colecao, id) => dispatch({type: 'crmRemover', colecao, id}),
       recarregarDados: recarregar,
       sair: () => supabase.auth.signOut(),
     };
-  }, [state, balances, fila, toast, dialog, notify]);
+  }, [state, efetivos, balances, fila, toast, dialog, notify]);
 
   return <Store.Provider value={value}>{children}</Store.Provider>;
 }
